@@ -574,14 +574,21 @@ html.palace-open, html.palace-open body { overflow: hidden; }
 .ov-inner { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 22px; align-items: start; }
 .ov-sys h2 { font: 600 13px var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dc); margin: 0 0 10px; }
 .ov-cards { display: flex; flex-direction: column; gap: 10px; }
-.ov-card { display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--dc); border-radius: 10px; padding: 14px 16px; color: var(--ink); font: inherit; transition: border-color .15s, box-shadow .15s, transform .15s; }
-.ov-card:hover { border-color: var(--dc); box-shadow: var(--shadow); transform: translateY(-1px); }
+.ov-card { display: flex; flex-direction: column; gap: 8px; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--dc); border-radius: 10px; padding: 12px 16px 14px; color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+.ov-card:hover { border-color: var(--dc); box-shadow: var(--shadow); }
+.ov-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .ov-t { font-family: var(--f-display); font-weight: 650; font-size: 21px; line-height: 1.15; }
-.ov-n { font: 500 12px var(--f-mono); color: var(--ink-3); }
+.ov-n { font: 500 12px var(--f-mono); color: var(--ink-3); white-space: nowrap; }
 .ov-n b { color: var(--bad, #b42318); font-weight: 600; }
-.ov-k { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.ov-k i { font-style: normal; font-size: 12.5px; color: var(--ink-2); background: var(--dbg); border-radius: 999px; padding: 2px 8px; }
-.ov-k i.more { background: none; color: var(--ink-3); }
+.ov-out { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.ov-out > li > .ov-go { font-weight: 600; font-size: 14px; }
+.ov-sub { margin: 2px 0 0 12px; padding-left: 9px; border-left: 2px solid var(--dbg); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.ov-sub i { font-style: normal; color: var(--ink-3); margin: 0 5px; }
+.ov-sub em { font-style: normal; color: var(--ink-3); }
+.ov-sub .ov-go, .ov-sub em { white-space: nowrap; } /* a name never breaks across lines */
+.ov-go { cursor: pointer; border-radius: 3px; }
+.ov-go:hover { color: var(--dc); text-decoration: underline; text-underline-offset: 3px; }
+.ov-more { font: 500 12px var(--f-mono); color: var(--ink-3); }
 #stage.overview-on .hud-br, #stage.overview-on #lod, #stage.overview-on .legend, #stage.overview-on #hint { display: none; }
 .treeback { margin-right: 6px; }
 
@@ -1082,11 +1089,19 @@ function renderOverview() {
   roots().filter(r => r !== 'vroot').forEach(r => (bySys[dom(r)] ||= []).push(r));
   ov.innerHTML = `<div class="ov-inner">${Object.keys(bySys).sort().map(sys => `
     <section class="ov-sys dom-${slug(sys)}"><h2>${esc(sys)}</h2><div class="ov-cards">${bySys[sys].sort((a, b) => N[a].label.localeCompare(N[b].label)).map(r => {
-      const ks = kids(r).flatMap(k => N[k].facet ? kids(k) : [k]), flags = [...subtree(r)].filter(openFlag).length;
-      return `<button class="ov-card dom-${slug(sys)}" data-tree="${r}"><span class="ov-t">${esc(N[r].label)}</span>
-        <span class="ov-n">${size(r) - 1} concept${size(r) === 2 ? '' : 's'}${flags ? ` · <b>${flags} to review</b>` : ''}</span>
-        ${ks.length ? `<span class="ov-k">${ks.slice(0, 6).map(k => `<i>${esc(N[k].label)}</i>`).join('')}${ks.length > 6 ? `<i class="more">+${ks.length - 6}</i>` : ''}</span>` : ''}</button>`;
-    }).join('')}</div></section>`).join('')}</div>`;
+      // A short outline of the subject: its first level, each with its own sub-concepts underneath.
+      // Headings ("Organized by function") are passed through, so what's listed is always concepts.
+      const under = id => kids(id).flatMap(k => N[k].facet ? under(k) : [k]);
+      const flags = [...subtree(r)].filter(openFlag).length, top = under(r), MAX1 = 8, MAX2 = 7;
+      const item = id => `<span class="ov-go" data-go="${id}">${esc(N[id].label)}</span>`;
+      const rows = top.slice(0, MAX1).map(k => {
+        const sub = under(k), more = sub.length - MAX2;
+        return `<li>${item(k)}${sub.length ? `<div class="ov-sub">${sub.slice(0, MAX2).map(item).join('<i>·</i>')}${more > 0 ? `<i>·</i><em>+${more} more</em>` : ''}</div>` : ''}</li>`;
+      }).join('');
+      return `<div class="ov-card dom-${slug(sys)}" data-tree="${r}" role="button" tabindex="0">
+        <div class="ov-head"><span class="ov-t">${esc(N[r].label)}</span><span class="ov-n">${size(r) - 1}${flags ? ` · <b>${flags} to review</b>` : ''}</span></div>
+        ${top.length ? `<ul class="ov-out">${rows}${top.length > MAX1 ? `<li class="ov-more">+${top.length - MAX1} more</li>` : ''}</ul>` : ''}</div>`;
+}).join('')}</div></section>`).join('')}</div>`;
 }
 function enterTree(r) {
   if (!N[r] || treeView === r) return;
@@ -1099,7 +1114,13 @@ function showOverview() {
   layoutCache = null; relayout(false); renderOverview(); renderBack();
   $('#overview').scrollTop = 0;
 }
-$('#overview').addEventListener('click', e => { const c = e.target.closest('[data-tree]'); if (c) enterTree(c.dataset.tree); });
+// Clicking a name in a card opens the tree with that concept's notes; anywhere else opens the tree.
+$('#overview').addEventListener('click', e => {
+  const go = e.target.closest('[data-go]'), c = e.target.closest('[data-tree]'); if (!c) return;
+  enterTree(c.dataset.tree);
+  if (go && N[go.dataset.go]) setTimeout(() => (isPhone() ? jump : openMain)(go.dataset.go), 30);
+});
+$('#overview').addEventListener('keydown', e => { const c = e.target.closest('[data-tree]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); enterTree(c.dataset.tree); } });
 $('#treeback').onclick = showOverview;
 function afterModelChange() {
   if (treeView && !N[treeView]) treeView = null;

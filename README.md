@@ -16,7 +16,9 @@ the Habit Tracker, Cookbook and Atticus, behind the same login.
 Nothing in the notes is treated as an instruction.
 
 The map opens on an overview: every subject as a card, grouped by system,
-with how many concepts it has, how many need review, and its first concepts.
+with how many concepts it has, how many need review, and a short outline of
+its first two levels. Clicking a name in the outline opens the tree with that
+concept's notes.
 Clicking a card opens that subject's tree on its own, as a fixed picture:
 every concept is laid out fully open, text has one size per generation, and
 zooming or panning never makes anything appear, disappear or move. Long labels
