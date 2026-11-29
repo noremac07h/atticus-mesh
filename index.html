@@ -803,7 +803,7 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
     <div class="empty" id="empty" hidden></div>
     <div class="hud hud-tl">
       <div class="demo-banner" id="demo-banner" hidden><span><b>Demo mesh.</b> Sample notes, nothing here is saved.</span><button class="btn" id="leave-demo">Back to my mesh</button></div>
-      <span class="hint" id="hint">Scroll or pinch into a concept to open it up · drag to pan · <b>click</b> a concept for its card · <b>double-click</b> to zoom into its branch</span>
+      <span class="hint" id="hint">Scroll or pinch into a concept to open it up · drag to pan · <b>click</b> a concept to read its notes beside its branch</span>
       <div class="focusbar" id="focusbar" hidden></div>
       <button class="backbtn" id="backbtn" hidden></button>
       <div class="lensbar" id="lensbar" hidden></div>
@@ -1099,7 +1099,8 @@ const NEST = { R0: 420, DROP: 0.34, ONE: 0.62, LABEL: 40, DOT: 3 };
 let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
 // r: half the width of a concept's strip (its size, for zoom), d: depth, box: [x0, y0, x1, y1] around its whole branch.
-let nest = { r: {}, d: {}, box: {}, kids: {}, minR: 1 };
+// g: the size every concept in the same generation of the same tree is drawn at (so a row reads evenly).
+let nest = { r: {}, d: {}, g: {}, box: {}, kids: {}, minR: 1 };
 function nestTree(r, W, x0, y0, pos, kidsOf, count) {
   (function place(id, cx, y, w, d) {
     pos[id] = { x: cx, y }; nest.r[id] = w / 2; nest.d[id] = d;
@@ -1182,7 +1183,7 @@ function layout() {
   return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, box: {}, kids: {}, minR: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, g: {}, box: {}, kids: {}, minR: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const size = {}; const count = id => size[id] ?? (size[id] = (kidsOf[id] || []).reduce((t, k) => t + count(k), 1));
   // Bigger subjects get a wider tree, so their deepest concepts don't end up tiny.
@@ -1209,6 +1210,9 @@ function layoutParts(rs, aspect) {
     sc.trees.forEach(r => nestTree(r, treeW(r), S.x + PAD + sc.at[r].x, S.y + HEAD + sc.at[r].y, pos, kidsOf, count));
   });
   for (const id in nest.r) nest.minR = Math.min(nest.minR, nest.r[id]);
+  // A generation's size is the average strip width in that row of that tree.
+  const gen = {}; for (const id in nest.r) { const key = rootOf(id) + '|' + nest.d[id], g = (gen[key] ||= [0, 0]); g[0] += nest.r[id]; g[1]++; }
+  for (const id in nest.r) { const g = gen[rootOf(id) + '|' + nest.d[id]]; nest.g[id] = g[0] / g[1]; }
   nest.kids = kidsOf;
   const out = { sections, pos, nest }; nest = keep; return out;
 }
@@ -1564,7 +1568,7 @@ function paintEl(id) {
   el.querySelector('.badges').innerHTML = b;
   let x = '';
   const wide = c => N[c] && (N[N[c].ref || c] || {}).sections && (N[N[c].ref || c].sections.length) ? ' wide' : '';
-  if (id === sel) {
+  if (id === sel && !(panelId === id && !isPhone())) { // on a laptop the notes open in the side panel instead
     // Beside the main card: the second card and/or a photo card, stacked in one column.
     const showSec = sec && N[sec] && !isPhone(), ph = photoOpen && photoOpen.sel === id && N[photoOpen.cid] ? photoOpen : null;
     const scard = showSec ? `<div class="scard dom-${slug(dom(sec))}${wide(sec)}" data-id="${sec}">${cardBody(sec, 'sec')}</div>` : '';
@@ -1620,7 +1624,8 @@ function relatedSet() {
   if (!sel || !N[sel]) return null;
   const s = new Set([sel, ...ancestors(sel)]);
   if (sec && N[sec]) s.add(rep(sec));
-  if (!collapsed.has(sel)) kids(sel).forEach(k => s.add(k));
+  // Everything under the selected concept stays clear, so its whole branch can be read beside its notes.
+  const down = id => { if (!collapsed.has(id)) kids(id).forEach(k => { s.add(k); down(k); }); }; down(sel);
   for (const l of LINKS) { if (rep(l.s) === sel) s.add(rep(l.t)); if (rep(l.t) === sel) s.add(rep(l.s)); }
   return s;
 }
@@ -1756,8 +1761,9 @@ function nestPaint() {
   const k = view.k, W = stage.clientWidth, H = stage.clientHeight, want = [];
   for (const id in els) {
     const r = nest.r[id]; if (r == null) continue;
-    const s = r * k, d = nest.d[id], must = d === 0 || id === sel || id === focusId;
-    want.push({ id, s, d, must, v: must || s >= NEST.LABEL ? 2 : s >= NEST.DOT ? 1 : 0 });
+    // Size and show/hide go by the generation, so a whole row of siblings and cousins opens up together at one size.
+    const own = r * k, s = (nest.g[id] || r) * k, d = nest.d[id], must = d === 0 || id === sel || id === focusId;
+    want.push({ id, s, own, d, must, v: must || s >= NEST.LABEL ? 2 : s >= NEST.DOT ? 1 : 0 });
   }
   // Labels never sit on top of each other: the biggest concepts get theirs first, and anything
   // that would overlap one stays a dot until you zoom in far enough to make room for it.
@@ -1768,7 +1774,7 @@ function nestPaint() {
     const p = disp[w.id]; if (!p) continue;
     const x = view.x + p.x * k, y = view.y + p.y * k;
     w.fs = Math.round(2 * (w.d === 0 ? Math.min(32, Math.max(15, w.s * 0.1)) : Math.min(24, Math.max(11.5, w.s * 0.105)))) / 2;
-    w.mw = Math.max(64, Math.min(360, w.s * 1.85)); // a label keeps to its own strip, so siblings sit side by side
+    w.mw = Math.max(64, Math.min(360, Math.max(w.own, w.s * 0.6) * 1.85)); // a label keeps to its own strip, so siblings sit side by side
     if (x < -400 || x > W + 400 || y < -200 || y > H + 200) continue; // off screen: no need to check
     const tw = N[w.id].label.length * w.fs * (w.d === 0 ? 0.6 : 0.55) + w.fs * 2.2, lines = Math.min(3, Math.ceil(tw / w.mw));
     const bw = Math.min(tw, w.mw) / 2 + 3, bh = (lines * w.fs * 1.25 + w.fs * 0.8) / 2 + 2;
@@ -1978,14 +1984,28 @@ world.addEventListener('click', e => {
 });
 function tapSelect(id) {
   if (!N[id]) return;
+  if (!isPhone()) { // laptop: the notes open in the side panel, and the map frames this concept's branch beside it
+    if (id === sel && panelId === id) { closePanel(); return; }
+    sec = null; secHist.length = 0; panelId = id; panelMode = '';
+    select(id); renderPanel(); applyState(); frameBranch(id); return;
+  }
   if (id === sel) closeMain();
   else { sec = null; secHist.length = 0; select(id); if ((nest.r[id] || 0) * view.k < 70) centerOn(id); else ensureVisible(); }
 }
 world.addEventListener('dblclick', e => {
   const node = e.target.closest('.node'); if (!node || e.target.closest('.tog, .mcard, .fcard')) return;
   const id = node.dataset.id;
+  if (!isPhone()) return; // laptop: a click already opens the notes and frames the branch
   isolate(kids(id).length ? id : (N[id].parent || id));
 });
+// Fit a concept and everything under it into the part of the map the notes panel leaves free.
+function frameBranch(id) {
+  const p = layout()[id], b = nest.box[id]; if (!p || !b) return;
+  const { w, h } = usableRect(), top = 70, pad = 36, r = nest.r[id] || 100;
+  const bw = b[2] - b[0], bh = b[3] - b[1];
+  const k = Math.max(zoomRange().lo, Math.min((w - 2 * pad) / bw, (h - top - pad) / bh, 300 / r));
+  tweenView({ k, x: pad + (w - 2 * pad - bw * k) / 2 - b[0] * k, y: top + Math.max(0, (h - top - pad - bh * k) / 2) - b[1] * k });
+}
 function closeMain() {
   photoOpen = null;
   if (!sec) { select(null); return; }
@@ -2007,7 +2027,8 @@ function jump(id) {
   if (isPhone() && phoneView !== 'map') setView('map', false);
   if (sel && sel !== id) hist.push(sel);
   sec = null; secHist.length = 0;
-  select(id, { center: true }); renderBack();
+  if (panelId === id && !isPhone()) { select(id); frameBranch(id); } else select(id, { center: true });
+  renderBack();
 }
 function renderBack() {
   const b = $('#backbtn'); while (hist.length && !N[hist[hist.length - 1]]) hist.pop();
@@ -2039,7 +2060,11 @@ $('#focusbar').addEventListener('click', e => { const b = e.target.closest('[dat
 /* ================= Full notes panel ================= */
 let panelMode = ''; // '' | rename | delete
 function openPanel(id) { panelId = id; panelMode = ''; renderPanel(); applyState(); }
-function closePanel() { panelId = null; panelMode = ''; renderPanel(); applyState(); }
+function closePanel() {
+  const was = panelId; panelId = null; panelMode = ''; renderPanel();
+  if (was && sel === was && !isPhone()) select(null); // the panel was this concept's card: closing it deselects
+  applyState();
+}
 const srcUrl = s => 'https://www.ncbi.nlm.nih.gov/books/?term=' + encodeURIComponent(s.query || s.label || '');
 function renderSaid(n) {
   return n.said.map(q => {
