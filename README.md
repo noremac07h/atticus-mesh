@@ -14,3 +14,11 @@ the Habit Tracker, Cookbook and Atticus, behind the same login.
   plan. Without Atticus running, those features say so; notes still work.
 
 Nothing in the notes is treated as an instruction.
+
+The map zooms like a map of nested places: each concept owns a circle and its
+sub-concepts sit inside it, so zooming into a concept opens its branch up in
+place (labels appear once there's room; smaller ones show as dots). Zooming in
+glides the concept you're pointing at toward the middle of the screen.
+
+Appearance (Auto / Light / Dark) is the button by the title; the choice is
+stored as `atticus-theme` in localStorage, shared with the other Atticus apps.

@@ -7,6 +7,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="shim.js"></script>
 <script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+<script id="appearance-early">/* Light or dark: follows the system unless one is picked with the sun/moon button. The choice
+   is kept in localStorage ("atticus-theme"), which all the Atticus web apps share, so it applies to every one. */
+try { var t = localStorage.getItem("atticus-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}</script>
+<style>.brand { position: relative; } .theme-btn { position: absolute; right: 0; top: 0; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 9px; cursor: pointer; } .theme-btn:hover { color: var(--ink); border-color: var(--ink-3); }</style>
 </head><body>
 <title>Study Mesh</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -210,19 +214,35 @@ a { color: var(--l-treats); }
 .section.off { opacity: .15; } .section.out { opacity: .3; }
 .sec-label { position: absolute; left: 28px; top: 20px; max-width: calc(100% - 56px); overflow: hidden; text-overflow: ellipsis; font: 600 calc(12px * var(--inv3, 1)) var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dc); white-space: nowrap; }
 
-/* Level of detail: deep levels collapse into dots when zoomed out */
 @keyframes lodIn { from { opacity: 0; } to { opacity: 1; } }
-.stage:not([data-lod="far"]) .node.dg2 .txt, .stage[data-lod="near"] .node.dg3 .txt { animation: lodIn .45s ease-out; }
-.stage[data-lod="far"] .node.dg2 .txt, .stage[data-lod="mid"] .node.dg3 .txt { display: none; }
-.stage[data-lod="far"] .node.dg2 .nlabel, .stage[data-lod="mid"] .node.dg3 .nlabel {
-  padding: 0; width: calc(10px * var(--inv)); height: calc(10px * var(--inv)); border-radius: 50%;
-  background: var(--dc); border: 0; justify-content: center;
-}
-.stage[data-lod="far"] .node.dg2 .nlabel::before, .stage[data-lod="mid"] .node.dg3 .nlabel::before { display: none; }
-.stage[data-lod="far"] .node.dg2 :is(.tog, .b-kept, .b-link), .stage[data-lod="mid"] .node.dg3 :is(.tog, .b-kept, .b-link) { display: none; }
-.stage[data-lod="far"] .node.dg2 .b-flag, .stage[data-lod="mid"] .node.dg3 .b-flag { position: absolute; left: 60%; top: -60%; }
-/* Headings ("Organized by function", "Complications") are never shown as dots: when zoomed out they disappear and their dots hang from the concept above */
-.stage[data-lod="far"] .node.dg2.facet, .stage[data-lod="mid"] .node.dg3.facet { visibility: hidden; pointer-events: none; }
+/* Nested zoom: the map is scaled, but labels, dots and cards stay a fixed size on screen.
+   Each concept's size on screen (set from script as --fs / --ds) decides whether it shows as a label or a dot. */
+.stage[data-lod="nest"] .node { width: max-content; transform-origin: 0 0; transform: scale(var(--kinv, 1)) translate(-50%, -50%); flex-direction: column; gap: 3px; }
+.stage[data-lod="nest"] .node .nlabel { font-size: var(--fs, 13px); max-width: var(--mw, 200px); white-space: normal; text-align: center; justify-content: center; text-wrap: balance; overflow-wrap: break-word; }
+.stage[data-lod="nest"] .node.d0 .nlabel { font-size: var(--fs, 28px); }
+.stage[data-lod="nest"] .node .badges { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 4px; display: flex; gap: 4px; align-items: center; }
+.stage[data-lod="nest"] .node:not(:hover):not(.sel) .badges :is(.tog:not(.closed), .b-link, .b-kept) { display: none; }
+.stage[data-lod="nest"] .node.nofc .fcard { display: none; }
+.stage[data-lod="nest"] .node.nd .txt, .stage[data-lod="nest"] .node.nd .badges :is(.tog, .b-kept, .b-link) { display: none; }
+.stage[data-lod="nest"] .node.nd .nlabel { padding: 0; width: var(--ds, 7px); height: var(--ds, 7px); min-width: 0; border-radius: 50%; background: var(--dc); border: 0; }
+.stage[data-lod="nest"] .node.nd .nlabel::before { display: none; }
+.stage[data-lod="nest"] .node.nd .b-flag { position: absolute; left: 70%; top: -70%; font-size: 8px; }
+.stage[data-lod="nest"] .node.nd.facet, .stage[data-lod="nest"] .node.nh { visibility: hidden; pointer-events: none; }
+.stage[data-lod="nest"] .node.nd .nlabel { position: relative; }
+.stage[data-lod="nest"] .node.nd .nlabel::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* a bigger tap target than the dot */
+.stage[data-lod="nest"] .node:not(.nd) .txt { animation: lodIn .3s ease-out; }
+.stage[data-lod="nest"] .node .mcard, .stage[data-lod="nest"] .node .fcard { top: 100%; }
+.stage[data-lod="nest"] { --u: calc(1px * var(--kinv, 1)); } /* one screen pixel, in map units */
+.stage[data-lod="nest"] .te { stroke-width: calc(1.6 * var(--u)); stroke-linecap: round; }
+.stage[data-lod="nest"] .te.thin { stroke-width: var(--u); opacity: .4; }
+.stage[data-lod="nest"] .xe { stroke-width: calc(1.6 * var(--u)); stroke-dasharray: calc(6 * var(--u)) calc(5 * var(--u)); }
+.stage[data-lod="nest"] .xe.x-treats { stroke-dasharray: calc(7 * var(--u)) calc(5 * var(--u)); }
+.stage[data-lod="nest"] .xe.x-causes { stroke-width: calc(2.2 * var(--u)); stroke-dasharray: calc(2 * var(--u)) calc(5 * var(--u)); }
+.stage[data-lod="nest"] .xe.x-ineffective { stroke-dasharray: calc(10 * var(--u)) calc(4 * var(--u)) calc(2 * var(--u)) calc(4 * var(--u)); }
+.stage[data-lod="nest"] .xe.on { stroke-width: calc(2.6 * var(--u)); }
+.stage[data-lod="nest"] .xl { font-size: calc(11.5px * var(--kinv, 1)); stroke-width: calc(5px * var(--kinv, 1)); }
+.stage[data-lod="nest"] .section { border-radius: calc(28px * var(--kinv, 1)); border-width: calc(1px * var(--kinv, 1)); }
+.stage[data-lod="nest"] .sec-label { font-size: calc(12px * var(--kinv, 1)); left: calc(24px * var(--kinv, 1)); top: calc(18px * var(--kinv, 1)); max-width: calc(100% - 48px * var(--kinv, 1)); }
 
 /* Cards */
 .mcard, .scard, .fcard { box-sizing: border-box; white-space: normal; text-align: left; cursor: default; background: var(--panel); font-weight: 400; }
@@ -728,6 +748,7 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
 <div class="app">
   <aside class="side">
     <div class="brand">
+<button type="button" class="theme-btn" data-theme-toggle aria-label="Change appearance"></button>
       <h1>Study Mesh</h1>
       <p>Everything you've talked through, organized and connected.</p>
     </div>
@@ -776,12 +797,12 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
     </div>
   </aside>
 
-  <main class="stage" id="stage" data-lod="near" data-lines="off">
+  <main class="stage" id="stage" data-lod="nest" data-lines="off">
     <div id="world"><div id="secs"></div><svg id="edges" width="1" height="1"><g id="g-tree"></g><g id="g-x"></g><g id="g-xl"></g></svg></div>
     <div class="empty" id="empty" hidden></div>
     <div class="hud hud-tl">
       <div class="demo-banner" id="demo-banner" hidden><span><b>Demo mesh.</b> Sample notes, nothing here is saved.</span><button class="btn" id="leave-demo">Back to my mesh</button></div>
-      <span class="hint" id="hint">Scroll or pinch to zoom · drag to pan · <b>click</b> a concept to open its card · <b>double-click</b> a branch to isolate it</span>
+      <span class="hint" id="hint">Scroll or pinch into a concept to open it up · drag to pan · <b>click</b> a concept for its card · <b>double-click</b> to zoom into its branch</span>
       <div class="focusbar" id="focusbar" hidden></div>
       <button class="backbtn" id="backbtn" hidden></button>
       <div class="lensbar" id="lensbar" hidden></div>
@@ -1067,82 +1088,26 @@ function demoModel() {
   return { C, L, F, S };
 }
 
-/* ================= Layout: trees (down or sideways) inside subject sections ================= */
-const SLOT = 165;
-const rowY = d => d === 0 ? 0 : 118 + (d - 1) * 92;
+/* ================= Layout: nested zoom ================= */
+// Every concept owns a circle on the map. Its sub-concepts sit in a fan inside that circle, each owning a
+// smaller circle of its own, and so on down. Zooming in on a concept therefore brings its sub-concepts into
+// view around it, readable, with their own sub-concepts showing as dots that open up as you keep zooming.
+// Nothing ever has to be scrolled sideways to: a concept's whole branch stays inside its own circle.
+const NEST = { R0: 420, RING: 0.62, KID: 0.36, LABEL: 34, DOT: 3, WIDE: 1.4 };
 let cardPush = 0, cardH = 0, lastSections = [];
-let layoutLod = 'near';
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
-const dirOf = () => 'down';
-const visKids = id => collapsed.has(id) ? [] : kids(id);
-const LODSCALE = { near: [1.15, 1.1], mid: [1.9, 1.45], far: [2.8, 1.9] };
-// Is this node drawn as a bare dot at the current zoom level?
-const isDot = d => (layoutLod === 'far' && d >= 2) || (layoutLod === 'mid' && d >= 3);
-const dotW = () => (layoutLod === 'far' ? 30 : 18) + 14;
-function ownW(id, d, mode = 'slot') {
-  if (mode === 'lod') { // how wide this label is actually drawn at the current zoom
-    if (isDot(d)) return dotW();
-    const [s0, s1] = LODSCALE[layoutLod];
-    return d === 0 ? (N[id].label.length * 18 + 50) * s0 : (N[id].label.length * [0, 9.4, 8.2, 7.6][Math.min(d, 3)] + 64) * s1;
-  }
-  // 'slot': the widest it is ever drawn, so each tree's space can stay the same at every zoom level.
-  const f = d === 0 ? 2.8 : d === 1 ? 1.9 : d === 2 ? 1.45 : 1.1;
-  return d === 0 ? (N[id].label.length * 18 + 50) * f : (N[id].label.length * [0, 9.4, 8.2, 7.6][Math.min(d, 3)] + 64) * f;
-}
-function layoutTree(r, withCard = true, mode = 'slot') {
-  const pos = {};
-  const inFocusLeaf = id => focusSet && focusSet.has(id) && !visKids(id).length;
-  if (dirOf(r) === 'right') {
-    const maxW = [];
-    (function m(id, d) { maxW[d] = Math.max(maxW[d] || 0, ownW(id, d)); visKids(id).forEach(k => m(k, d + 1)); })(r, 0);
-    const colX = [0]; for (let d = 1; d < maxW.length; d++) colX[d] = colX[d - 1] + maxW[d - 1] + (layoutLod === 'far' ? 40 : 64);
-    let cur = 0;
-    const rowH = d => isDot(d) ? dotW() + 4 : 44 * LODSCALE[layoutLod][1];
-    (function place(id, d) {
-      const ks = visKids(id);
-      if (!ks.length) { pos[id] = { x: colX[d] + ownW(id, d) / 2, y: cur + rowH(d) / 2, d }; cur += rowH(d) + (inFocusLeaf(id) ? 150 : 0); }
-      else {
-        ks.forEach((k, i) => { place(k, d + 1); if (i < ks.length - 1) cur += d === 0 ? 22 : d === 1 ? 8 : 0; });
-        pos[id] = { x: colX[d] + ownW(id, d) / 2, y: (pos[ks[0]].y + pos[ks[ks.length - 1]].y) / 2, d };
-      }
-    })(r, 0);
-    if (withCard && sel && pos[sel] && cardPush) { const sy = pos[sel].y; for (const id in pos) if (pos[id].y > sy + 4) pos[id].y += cardPush; }
-  } else {
-    const memo = {};
-    const leafW = id => focusSet && focusSet.has(id) ? 236 : mode === 'lod' && isDot(depth(id)) ? dotW() + 10 : mode === 'lod' && layoutLod !== 'near' ? SLOT * 0.9 : SLOT;
-    const sw = (id, d) => memo[id] ?? (memo[id] = Math.max(ownW(id, d, mode), visKids(id).reduce((s, k) => s + sw(k, d + 1), 0) || leafW(id)));
-    (function place(id, d, x0) {
-      const w = sw(id, d), ks = visKids(id);
-      if (ks.length) {
-        const inner = ks.reduce((s, k) => s + sw(k, d + 1), 0);
-        let c = x0 + (w - inner) / 2;
-        ks.forEach(k => { place(k, d + 1, c); c += sw(k, d + 1); });
-        pos[id] = { x: (pos[ks[0]].x + pos[ks[ks.length - 1]].x) / 2, y: rowY(d), d };
-      } else pos[id] = { x: x0 + w / 2, y: rowY(d), d };
-    })(r, 0, 0);
-    if (withCard && sel && pos[sel] && cardPush) subtree(sel).forEach(x => { if (x !== sel && pos[x]) pos[x].y += cardPush; });
-  }
-  // Normalize to a block whose top-left is (0,0), with room for labels and open cards.
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const id in pos) {
-    const p = pos[id], hw = ownW(id, p.d, mode) / 2, hh = p.d === 0 ? 95 : 42;
-    x0 = Math.min(x0, p.x - hw); x1 = Math.max(x1, p.x + hw); y0 = Math.min(y0, p.y - hh); y1 = Math.max(y1, p.y + hh);
-    if (inFocusLeaf(id) && dirOf(r) === 'down') y1 = Math.max(y1, p.y + 210);
-  }
-  if (withCard && sel && pos[sel] && cardH) y1 = Math.max(y1, pos[sel].y + 24 + cardH);
-  for (const id in pos) { pos[id].x -= x0; pos[id].y -= y0; }
-  return { pos, w: x1 - x0, h: y1 - y0 };
-}
-// Order things so the most-connected neighbors sit next to each other.
-function greedyOrder(items, weight, size) {
-  const left = items.slice().sort((a, b) => size(b) - size(a)), out = [];
-  if (left.length) out.push(left.shift());
-  while (left.length) {
-    let best = 0, bs = -Infinity;
-    left.forEach((x, i) => { const s = weight(x, out[out.length - 1]) * 1e6 + out.reduce((t, y) => t + weight(x, y), 0) * 1e3 + size(x); if (s > bs) { bs = s; best = i; } });
-    out.push(left.splice(best, 1)[0]);
-  }
-  return out;
+let nest = { r: {}, d: {}, kids: {}, minR: 1 };
+function nestTree(r, R, cx, cy, pos, kidsOf) {
+  (function place(id, x, y, R, d, ang) {
+    pos[id] = { x: cx + (x - cx) * NEST.WIDE, y }; nest.r[id] = R; nest.d[id] = d; // labels are wide, so the whole tree is stretched sideways
+    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length; if (!n) return;
+    const rho = R * NEST.RING;
+    // The root spreads its branches all the way round; deeper concepts fan out away from their parent.
+    const step = d === 0 ? 2 * Math.PI / n : Math.min(1.5, 2 * Math.PI / (n + 1));
+    const kr = n === 1 ? R * NEST.KID : Math.min(R * NEST.KID, rho * Math.sin(step / 2) * 0.94);
+    const base = d === 0 ? -Math.PI / 2 + (n % 2 ? 0 : step / 2) : ang - step * (n - 1) / 2;
+    ks.forEach((k, i) => { const a = base + i * step; place(k, x + rho * Math.cos(a), y + rho * Math.sin(a), kr, d + 1, a); });
+  })(r, cx, cy, R, 0, Math.PI / 2);
 }
 // Pack boxes like puzzle pieces: each one goes in the lowest spot where it fits (skyline packing),
 // so trees sit side by side and stacked, with little empty space.
@@ -1189,76 +1154,45 @@ function bestPack(items, gx, gy, aspect) {
   }
   return best.at;
 }
-// An open card makes one box taller: push only the boxes underneath it down (and the ones under those).
-function pushBelow(rects, id, delta) {
-  if (!rects[id] || delta <= 0) return;
-  const pushed = [{ x0: rects[id].x, x1: rects[id].x + rects[id].w, bottom: rects[id].y + rects[id].h0 }];
-  Object.keys(rects).filter(k => k !== id).sort((a, b) => rects[a].y - rects[b].y).forEach(k => {
-    const r = rects[k];
-    if (pushed.some(p => r.y >= p.bottom - 1 && r.x < p.x1 && r.x + r.w > p.x0)) { pushed.push({ x0: r.x, x1: r.x + r.w, bottom: r.y + r.h0 }); r.y += delta; }
-  });
-}
-// How far along the zoom is, as one smooth number: 0 = zoomed out (far), 1 = middle, 2 = close (near).
-// Between those points the dots slide gradually, a little per scroll notch.
-const blendFor = k => focusSet ? 2 : k <= 0.16 ? 0 : k < 0.42 ? Math.log(k / 0.16) / Math.log(0.42 / 0.16) : k < 0.78 ? 1 + Math.log(k / 0.42) / Math.log(0.78 / 0.42) : 2;
 let layoutCache = null;
-function layout(k = view.k) {
+function layout() {
   const rs = roots();
   if (!rs.length) { lastSections = []; return {}; }
   const aspect = Math.max(0.6, Math.min(2.4, (stage.clientWidth || 1200) / (stage.clientHeight || 800)));
-  const key = [ORDER.map(id => id + '~' + N[id].parent + '~' + N[id].label + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), sel, cardPush, cardH, aspect, focusSet ? [...focusSet].join(',') : ''].join('#');
+  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect].join('#');
   if (!layoutCache || layoutCache.key !== key) layoutCache = { key, ...layoutParts(rs, aspect) };
-  const L = layoutCache; lastSections = L.sections;
-  const s = blendFor(k), lo = s < 1 ? 'far' : 'mid', hi = s < 1 ? 'mid' : 'near', t = s < 1 ? s : s - 1, e = t;
-  const pos = {};
-  for (const id in L.off) {
-    const o = L.off[id], a = L.inner[lo][id], b = L.inner[hi][id];
-    pos[id] = { x: o.x + a.x + (b.x - a.x) * e, y: o.y + a.y + (b.y - a.y) * e };
-  }
-  return pos;
+  lastSections = layoutCache.sections; nest = layoutCache.nest;
+  return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const pos = {}, sections = [], keepLod = layoutLod;
-  // One fixed arrangement for every zoom level. An open card only pushes the things below it down.
-  const base = {}, blocks = {}, selRoot = sel && N[sel] ? rootOf(sel) : null, innerAt = { far: {}, mid: {}, near: {} };
-  rs.forEach(r => {
-    // Each tree's space is fixed (its widest size). Inside it, the dots are laid out for each zoom level
-    // and spread evenly to fill that same space; the map slides between them, so only the dots move, never the boxes.
-    const slot = layoutTree(r, false, 'slot'); let grow = 0;
-    for (const l of ['far', 'mid', 'near']) {
-      layoutLod = l;
-      const inner = layoutTree(r, false, 'lod'), innerC = r === selRoot ? layoutTree(r, true, 'lod') : inner;
-      const k = slot.w / Math.max(1, inner.w);
-      for (const id in innerC.pos) innerAt[l][id] = { x: slot.w / 2 + (innerC.pos[id].x - inner.w / 2) * k, y: innerC.pos[id].y };
-      grow = Math.max(grow, innerC.h - inner.h);
-    }
-    base[r] = { w: slot.w, h: slot.h }; blocks[r] = { w: slot.w, h: slot.h + grow };
-  });
-  layoutLod = keepLod;
+  const keep = nest; nest = { r: {}, d: {}, kids: {}, minR: Infinity };
+  const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
+  const size = {}; const count = id => size[id] ?? (size[id] = (kidsOf[id] || []).reduce((t, k) => t + count(k), 1));
+  // Bigger subjects get a bigger circle, so their deepest concepts don't end up tiny.
+  const rootR = r => NEST.R0 * Math.min(1.7, Math.max(0.7, Math.sqrt(count(r)) / 5));
+  const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.42, GAP = R0 * 0.16, SG = R0 * 0.3;
   const secMap = {}; rs.forEach(r => (secMap[dom(r)] ||= []).push(r));
-  const PAD = 56, HEAD = 150, GX = 100, GY = 90, SG = 120;
   const secs = Object.keys(secMap).sort().map(name => {
     const trees = secMap[name];
-    const at = bestPack(trees.map(r => ({ id: r, w: base[r].w, h: base[r].h })), GX, GY, 2.4);
-    const rects = {}; trees.forEach(r => { rects[r] = { x: at[r].x, y: at[r].y, w: base[r].w, h0: base[r].h, h: blocks[r].h }; });
-    const w = Math.max(...trees.map(r => rects[r].x + rects[r].w)) + PAD * 2;
-    const hBase = Math.max(...trees.map(r => rects[r].y + rects[r].h0)) + HEAD + PAD;
-    if (selRoot && rects[selRoot]) pushBelow(rects, selRoot, blocks[selRoot].h - base[selRoot].h);
-    const h = Math.max(...trees.map(r => rects[r].y + rects[r].h)) + HEAD + PAD;
-    return { name, trees, rects, w, hBase, h };
+    const at = bestPack(trees.map(r => ({ id: r, w: 2 * rootR(r) * NEST.WIDE, h: 2 * rootR(r) })), GAP, GAP, 1.6);
+    const w = Math.max(...trees.map(r => at[r].x + 2 * rootR(r) * NEST.WIDE)) + PAD * 2;
+    const h = Math.max(...trees.map(r => at[r].y + 2 * rootR(r))) + HEAD + PAD;
+    return { name, trees, at, w, h };
   });
   const lens = secs.find(sc => sc.name === LENS), rest = secs.filter(sc => sc.name !== LENS);
-  const at = bestPack(rest.map(sc => ({ id: sc.name, w: sc.w, h: sc.hBase })), SG, SG, aspect);
+  const at = bestPack(rest.map(sc => ({ id: sc.name, w: sc.w, h: sc.h })), SG, SG, aspect);
   const top = lens ? lens.h + SG : 0;
-  const rects = {}; rest.forEach(sc => { rects[sc.name] = { x: at[sc.name].x, y: top + at[sc.name].y, w: sc.w, h0: sc.hBase, h: sc.h }; });
-  const grown = rest.find(sc => sc.h > sc.hBase + 1); if (grown) pushBelow(rects, grown.name, grown.h - grown.hBase);
-  if (lens) rects[LENS] = { x: 0, y: 0, w: lens.w, h0: lens.hBase, h: lens.h };
+  const rects = {}; rest.forEach(sc => { rects[sc.name] = { x: at[sc.name].x, y: top + at[sc.name].y }; });
+  if (lens) rects[LENS] = { x: 0, y: 0 };
+  const pos = {}, sections = [];
   secs.forEach(sc => {
-    const R = rects[sc.name];
-    sections.push({ name: sc.name, x: R.x, y: R.y, w: sc.w, h: sc.h });
-    sc.trees.forEach(r => { const o = sc.rects[r]; for (const id of subtree(r)) if (innerAt.near[id]) pos[id] = { x: R.x + PAD + o.x, y: R.y + HEAD + o.y }; });
+    const S = rects[sc.name];
+    sections.push({ name: sc.name, x: S.x, y: S.y, w: sc.w, h: sc.h });
+    sc.trees.forEach(r => { const R = rootR(r); nestTree(r, R, S.x + PAD + sc.at[r].x + R * NEST.WIDE, S.y + HEAD + sc.at[r].y + R, pos, kidsOf); });
   });
-  return { sections, off: pos, inner: innerAt };
+  for (const id in nest.r) nest.minR = Math.min(nest.minR, nest.r[id]);
+  nest.kids = kidsOf;
+  const out = { sections, pos, nest }; nest = keep; return out;
 }
 function renderSections() {
   const el = $('#secs');
@@ -1596,6 +1530,8 @@ function paintEl(id) {
   const n = N[id], el = els[id], d = depth(id), ks = kids(id);
   const colorDom = n.ref && N[n.ref] ? dom(n.ref) : dom(id);
   el.className = `node d${Math.min(d, 3)} dom-${slug(colorDom)}${d >= 2 ? ' dg2' : ''}${d >= 3 ? ' dg3' : ''}${ks.length ? ' has-kids' : ' leaf'}${n.facet ? ' facet' : ''}${n.virtual ? ' virtual' : ''}${n.missing ? ' missing' : ''}${n.tier === 'also' ? ' tier-also' : n.tier === 'core' ? ' tier-core' : ''}`;
+  if (nestVis[id] === 1) el.classList.add('nd'); else if (nestVis[id] === 0) el.classList.add('nh');
+  if (nestNoCard[id]) el.classList.add('nofc');
   el.querySelector('.txt').textContent = n.label;
   el.querySelector('.nlabel').setAttribute('aria-label', n.label);
   let b = '';
@@ -1633,9 +1569,8 @@ function paintEl(id) {
   if (id === sel) el.classList.add('top');
   if (id === sec) el.classList.add('secnode');
 }
-let liveTween = { done: true }, lastBlend = -1;
+let liveTween = { done: true };
 function relayout(animate = true) {
-  lastBlend = blendFor(view.k);
   const target = layout();
   for (const id in els) if (!target[id]) { els[id].remove(); delete els[id]; delete disp[id]; }
   const vis = Object.keys(target);
@@ -1757,23 +1692,18 @@ $('#sheet').addEventListener('click', e => {
   if (sm) { const d = sm.parentElement; setTimeout(() => { secOpen[d.dataset.k] = d.open; }, 0); return; }
   const btn = e.target.closest('[data-act]'); if (btn) handleCardAction(btn, true, sel);
 });
-function syncPush() {
-  const c = sel && els[sel] && els[sel].querySelector('.mcard');
-  const h = c ? c.offsetHeight + 24 : 0;
-  const want = h && (dirOf(rootOf(sel)) === 'right' || (visKids(sel).length)) ? h : 0;
-  if (Math.abs(want - cardPush) > 4 || Math.abs(h - cardH) > 4) { cardPush = want; cardH = h; relayout(); }
-}
+function syncPush() {} // cards float over the map; nothing moves out of their way
 function drawEdges() {
   const rel = relatedSet();
   let t = '', x = '', lb = '';
   for (const id in els) {
-    if (N[id] && N[id].facet && isDot(depth(id))) continue; // hidden heading: no line to it
+    if (nestVis[id] !== 2 && N[id] && N[id].facet) continue; // a heading shown as a dot: no line to it
     let p = N[id] && N[id].parent;
-    if (p && N[p] && N[p].facet && isDot(depth(p)) && N[p].parent) p = N[p].parent; // its dots hang from the concept above
-    if (!p || !disp[p] || !disp[id]) continue;
-    const a = disp[p], b = disp[id], my = (a.y + b.y) / 2, mx = (a.x + b.x) / 2, side = dirOf(rootOf(id)) === 'right';
+    if (p && N[p] && N[p].facet && nestVis[p] !== 2 && N[p].parent) p = N[p].parent; // its dots hang from the concept above
+    if (!p || !disp[p] || !disp[id] || !nestVis[id]) continue;
+    const a = disp[p], b = disp[id];
     const fade = hiddenDomains.has(dom(id)) || (focusSet ? !(focusSet.has(id) && focusSet.has(p)) : (rel && !(rel.has(id) && rel.has(p))));
-    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}" d="${side ? `M${a.x} ${a.y}C${mx} ${a.y} ${mx} ${b.y} ${b.x} ${b.y}` : `M${a.x} ${a.y}C${a.x} ${my} ${b.x} ${my} ${b.x} ${b.y}`}"/>`;
+    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}${nestVis[id] === 1 ? ' thin' : ''}" d="M${a.x} ${a.y}L${b.x} ${b.y}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
@@ -1784,9 +1714,7 @@ function drawEdges() {
     const on = sel && (a === sel || b === sel);
     if (connMode === 'focus' && !on) continue;
     const P = disp[a], Q = disp[b], dx = Math.abs(Q.x - P.x), dy = Q.y - P.y;
-    let c1y, c2y;
-    if (Math.abs(dy) > 150) { c1y = P.y + dy * 0.55; c2y = Q.y - dy * 0.55; }
-    else { const sag = Math.min(60 + dx * 0.1, 200); c1y = P.y + sag; c2y = Q.y + sag; }
+    const sag = Math.hypot(dx, dy) * 0.18, c1y = P.y + sag, c2y = Q.y + sag;
     x += `<path class="xe x-${l.type}${on ? ' on' : ''}${sel && !on ? ' faint' : ''}" d="M${P.x} ${P.y}C${P.x} ${c1y} ${Q.x} ${c2y} ${Q.x} ${Q.y}"/>`;
     if (on) {
       const mx = (P.x + Q.x) / 2, my = (P.y + 3 * c1y + 3 * c2y + Q.y) / 8;
@@ -1797,31 +1725,80 @@ function drawEdges() {
 }
 
 /* ================= Pan & semantic zoom ================= */
-const lodFor = k => focusSet ? 'near' : k < 0.42 ? 'far' : k < 0.78 ? 'mid' : 'near';
-let tweening = false;
-function applyView() {
-  if (ORDER.length) {
-    layoutLod = lodFor(view.k);
-    const s = blendFor(view.k);
-    if (Math.abs(s - lastBlend) > 0.004) {
-      lastBlend = s; const target = layout();
-      if (!liveTween.done) liveTween.target = target; // a tween is running: steer it to the new spot
-      else if (Object.keys(target).some(id => !els[id])) relayout(false);
-      else { for (const id in target) { disp[id] = target[id]; els[id].style.left = target[id].x + 'px'; els[id].style.top = target[id].y + 'px'; } drawEdges(); }
+// How big each concept's circle is on screen decides how it is drawn: a labelled concept (2),
+// a dot (1), or nothing yet (0). Zooming in on a concept opens its sub-concepts up into labels.
+let tweening = false, nestVis = {}, nestFs = {}, nestNoCard = {};
+let zoomMemo = null;
+function zoomRange() { // from a little past "everything" to close enough to read the smallest concept
+  const pos = layout(), key = layoutCache && layoutCache.key + '|' + stage.clientWidth + 'x' + stage.clientHeight + (panelId ? 'p' : '');
+  if (!zoomMemo || zoomMemo.key !== key) zoomMemo = { key, lo: (fitTo(pos, 99, true) || { k: 0.05 }).k * 0.6, hi: Math.max(2, 320 / Math.max(0.5, nest.minR)) };
+  return zoomMemo;
+}
+function nestPaint() {
+  const k = view.k, W = stage.clientWidth, H = stage.clientHeight, want = [];
+  for (const id in els) {
+    const r = nest.r[id]; if (r == null) continue;
+    const s = r * k, d = nest.d[id], must = d === 0 || id === sel || id === focusId;
+    want.push({ id, s, d, must, v: must || s >= NEST.LABEL ? 2 : s >= NEST.DOT ? 1 : 0 });
+  }
+  // Labels never sit on top of each other: the biggest concepts get theirs first, and anything
+  // that would overlap one stays a dot until you zoom in far enough to make room for it.
+  want.sort((a, b) => (b.must - a.must) || (b.s - a.s));
+  const boxes = [];
+  for (const w of want) {
+    if (w.v !== 2) continue;
+    const p = disp[w.id]; if (!p) continue;
+    const x = view.x + p.x * k, y = view.y + p.y * k;
+    w.fs = Math.round(2 * (w.d === 0 ? Math.min(32, Math.max(15, w.s * 0.1)) : Math.min(24, Math.max(11.5, w.s * 0.105)))) / 2;
+    w.mw = Math.max(120, Math.min(360, w.s * 1.9));
+    if (x < -400 || x > W + 400 || y < -200 || y > H + 200) continue; // off screen: no need to check
+    const tw = N[w.id].label.length * w.fs * (w.d === 0 ? 0.6 : 0.55) + w.fs * 2.2, lines = Math.min(3, Math.ceil(tw / w.mw));
+    const bw = Math.min(tw, w.mw) / 2 + 3, bh = (lines * w.fs * 1.25 + w.fs * 0.8) / 2 + 2;
+    const box = [x - bw, y - bh, x + bw, y + bh];
+    if (!w.must && boxes.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) { w.v = w.s >= NEST.DOT ? 1 : 0; continue; }
+    boxes.push(box);
+  }
+  let changed = false;
+  for (const w of want) {
+    const el = els[w.id], v = w.v;
+    if (v !== nestVis[w.id]) { nestVis[w.id] = v; changed = true; el.classList.toggle('nd', v === 1); el.classList.toggle('nh', v === 0); }
+    if (v === 2) {
+      if (w.fs !== nestFs[w.id]) { nestFs[w.id] = w.fs; el.style.setProperty('--fs', w.fs + 'px'); el.style.setProperty('--mw', w.mw.toFixed(0) + 'px'); }
+      if (nestNoCard[w.id] !== (w.s < 150)) { nestNoCard[w.id] = w.s < 150; el.classList.toggle('nofc', w.s < 150); }
+    } else if (v === 1) {
+      const ds = Math.round(Math.min(10, Math.max(4, w.s * 0.22)));
+      if (ds !== nestFs[w.id]) { nestFs[w.id] = ds; el.style.setProperty('--ds', ds + 'px'); }
     }
   }
+  return changed;
+}
+function applyView() {
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-  const inv = Math.min(3.2, Math.max(1, 1 / view.k));
-  stage.style.setProperty('--inv', inv.toFixed(3));
-  stage.style.setProperty('--inv2', Math.pow(inv, 0.6).toFixed(3));
-  stage.style.setProperty('--inv3', Math.min(9, Math.max(1, 1 / view.k)).toFixed(3)); // box titles stay readable when far out
-  const lod = layoutLod;
-  stage.dataset.lod = lod;
-  $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : { far: 'Showing: subjects + families', mid: 'Showing: 3 levels', near: 'Showing: everything' }[lod];
+  stage.style.setProperty('--kinv', (1 / view.k).toFixed(5));
+  stage.dataset.lod = 'nest';
+  if (ORDER.length && nestPaint()) drawEdges();
+  $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : 'Zoom into a concept to open it up';
 }
 function zoomAt(mx, my, f) {
-  const k = Math.min(2.2, Math.max(0.06, view.k * f)), r = k / view.k;
-  view.x = mx - (mx - view.x) * r; view.y = my - (my - view.y) * r; view.k = k; applyView();
+  const { lo, hi } = zoomRange();
+  const k = Math.min(hi, Math.max(lo, view.k * f)), r = k / view.k;
+  view.x = mx - (mx - view.x) * r; view.y = my - (my - view.y) * r; view.k = k;
+  if (r > 1) steerTo(mx, my, r);
+  applyView();
+}
+// Zooming in on a concept glides it toward the middle of the screen, so the sub-concepts that open up
+// around it stay in view instead of spilling off the edge you happened to be zooming at.
+function steerTo(mx, my, r) {
+  const { w, h } = usableRect(), k = view.k, wx = (mx - view.x) / k, wy = (my - view.y) / k, pos = layout();
+  let best = null;
+  for (const id in pos) {
+    const R = nest.r[id], p = pos[id]; if (!R || (focusSet && !focusSet.has(id))) continue;
+    const dx = (wx - p.x) / (R * NEST.WIDE), dy = (wy - p.y) / R;
+    if (dx * dx + dy * dy <= 1 && R * k >= Math.min(w, h) * 0.12 && (!best || R < nest.r[best])) best = id;
+  }
+  if (!best) return;
+  const p = pos[best], a = Math.min(0.3, (r - 1) * 0.9);
+  view.x += (w / 2 - (view.x + p.x * k)) * a; view.y += (h / 2 - (view.y + p.y * k)) * a;
 }
 let viewAnim = 0;
 function tweenView(to) {
@@ -1843,35 +1820,32 @@ function usableRect() {
   return { w: Math.max(240, w - (panel.offsetWidth || Math.min(400, w - 20)) - 20), h };
 }
 function fit(animate = true) {
-  // Boxes are the same at every zoom level, so one pass is enough.
   const to = fitTo(layout());
   if (!to) { Object.assign(view, { x: stage.clientWidth / 2, y: 120, k: 1 }); applyView(); return; }
-  layoutLod = lodFor(to.k);
   relayout(animate);
   if (animate) tweenView(to); else { Object.assign(view, to); applyView(); }
 }
-function fitTo(target, kMax = 1.1) {
-  let any = false;
+// The view that shows everything, or with a branch isolated, that branch's whole circle.
+function fitTo(target, kMax = 99, quiet = false) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const id in target) {
-    if (focusSet && !focusSet.has(id)) continue; any = true;
-    const p = target[id]; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  if (focusSet && focusId && target[focusId] && !quiet) {
+    const p = target[focusId], r = nest.r[focusId] || 100; x0 = p.x - r * NEST.WIDE; x1 = p.x + r * NEST.WIDE; y0 = p.y - r; y1 = p.y + r;
+  } else {
+    for (const id in target) { const p = target[id], r = nest.r[id] || 0; x0 = Math.min(x0, p.x - r * NEST.WIDE); x1 = Math.max(x1, p.x + r * NEST.WIDE); y0 = Math.min(y0, p.y - r); y1 = Math.max(y1, p.y + r); }
+    for (const sc of lastSections) { x0 = Math.min(x0, sc.x); x1 = Math.max(x1, sc.x + sc.w); y0 = Math.min(y0, sc.y); y1 = Math.max(y1, sc.y + sc.h); }
   }
-  if (!any) return null;
-  x0 -= 140; x1 += 140; y0 -= 60; y1 += focusSet ? 200 : 80;
-  if (!focusSet) for (const sc of lastSections) { x0 = Math.min(x0, sc.x - 20); x1 = Math.max(x1, sc.x + sc.w + 20); y0 = Math.min(y0, sc.y - 20); y1 = Math.max(y1, sc.y + sc.h + 20); }
-  const lb = $('#lensbar'), top = lens && focusId === 'vroot' && !lb.hidden ? lb.offsetHeight + 36 : 56;
-  const { w, h } = usableRect(), avail = h - top - 50;
-  const k = Math.max(focusSet ? 0.62 : 0.06, Math.min(1.1, kMax, w / (x1 - x0), avail / (y1 - y0)));
-  const fitsV = (y1 - y0) * k <= avail;
-  return { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: fitsV ? top + (avail - (y1 - y0) * k) / 2 - y0 * k : top - y0 * k };
+  if (!isFinite(x0)) return null;
+  const lb = $('#lensbar'), top = lens && focusId === 'vroot' && lb && !lb.hidden ? lb.offsetHeight + 36 : 56;
+  const { w, h } = usableRect(), avail = h - top - 56, side = 16;
+  const k = Math.min(kMax, (w - 2 * side) / (x1 - x0), avail / (y1 - y0));
+  return { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: top + (avail - (y1 - y0) * k) / 2 - y0 * k };
 }
-function centerOn(id, minK = 0.9) {
-  const k = Math.max(view.k, minK);
-  layoutLod = lodFor(k);
-  const p = layout(k)[id]; if (!p) return;
-  const { w, h } = usableRect();
-  tweenView({ k, x: w / 2 - p.x * k - (sec && innerWidth > 820 ? 145 * k : 0), y: Math.min(h * 0.3, 150) - p.y * k });
+// Bring a concept close enough that it and its sub-concepts can be read, leaving room for its card below.
+function centerOn(id, minK = 0) {
+  const p = layout()[id]; if (!p) return;
+  const { w, h } = usableRect(), r = nest.r[id] || 100;
+  const k = Math.max(view.k, minK, Math.min(w, h) * 0.3 / r);
+  tweenView({ k, x: w / 2 - p.x * k - (sec && innerWidth > 820 ? 145 : 0), y: Math.min(h * 0.32, 220) - p.y * k });
 }
 function ensureVisible(secOnly = false) {
   setTimeout(() => {
@@ -1988,7 +1962,7 @@ world.addEventListener('click', e => {
 function tapSelect(id) {
   if (!N[id]) return;
   if (id === sel) closeMain();
-  else { sec = null; secHist.length = 0; select(id); if (view.k < 0.8) centerOn(id); else ensureVisible(); }
+  else { sec = null; secHist.length = 0; select(id); if ((nest.r[id] || 0) * view.k < 70) centerOn(id); else ensureVisible(); }
 }
 world.addEventListener('dblclick', e => {
   const node = e.target.closest('.node'); if (!node || e.target.closest('.tog, .mcard, .fcard')) return;
@@ -2032,7 +2006,7 @@ function isolate(id) {
   focusSet.forEach(x => collapsed.delete(x));
   ancestors(id).forEach(a => collapsed.delete(a));
   sel = null; sec = null; secHist.length = 0; cardPush = 0; cardH = 0;
-  layoutLod = 'near'; renderFocusBar(); fit();
+  renderFocusBar(); fit();
 }
 function exitIsolate() { focusId = null; focusSet = null; renderFocusBar(); fit(); }
 function backOut() { const p = focusId && N[focusId] && N[focusId].parent; p ? isolate(p) : exitIsolate(); }
@@ -6480,4 +6454,40 @@ boot();
 })();
 </script>
 
+<script id="appearance">
+(function () { // The appearance button: Auto (match the system), then Light, then Dark.
+  var KEY = "atticus-theme", root = document.documentElement, ORDER = ["auto", "light", "dark"];
+  var svg = function (p) { return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + "</svg>"; };
+  var ICON = {
+    auto: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>'),
+    light: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>'),
+    dark: svg('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>')
+  };
+  var NAME = { auto: "Match the system", light: "Light", dark: "Dark" };
+  var get = function () { try { var t = localStorage.getItem(KEY); return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; } };
+  function apply(t) {
+    if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
+    // The browser bar colour: with a choice made, use that theme's colour instead of the system's.
+    var forced = document.getElementById("tc-forced"); if (forced) forced.remove();
+    if (t !== "auto") {
+      var src = document.querySelector('meta[name="theme-color"][media*="' + t + '"]');
+      if (src) { var m = document.createElement("meta"); m.name = "theme-color"; m.id = "tc-forced"; m.content = src.content; document.head.prepend(m); }
+    }
+    document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
+      b.innerHTML = ICON[t];
+      var next = ORDER[(ORDER.indexOf(t) + 1) % 3];
+      b.title = "Appearance: " + NAME[t] + ". Click for " + NAME[next].toLowerCase() + ".";
+      b.setAttribute("aria-label", "Appearance: " + NAME[t] + ". Change appearance");
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-theme-toggle]"); if (!b) return;
+    var t = ORDER[(ORDER.indexOf(get()) + 1) % 3];
+    try { localStorage.setItem(KEY, t); } catch (err) {}
+    apply(t);
+  });
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(get()); });
+  apply(get());
+})();
+</script>
 </body></html>
