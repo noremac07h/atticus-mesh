@@ -2,8 +2,8 @@
    Network first for the page and its files (so updates show at once),
    the saved copy when there's no connection. Your notes never pass
    through here: Supabase requests go straight to the network. */
-const CACHE = "mesh-v1";
-const SHELL = ["./", "shim.js", "manifest.json", "mesh-icon-180.png?v=2", "mesh-icon-192.png?v=2"];
+const CACHE = "mesh-v2";
+const SHELL = ["./", "shim.js", "manifest.json", "mesh-icon-180.png?v=3", "mesh-icon-192.png?v=3"];
 const SAVE_FROM = [self.location.origin, "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"];
 
 self.addEventListener("install", e => {
