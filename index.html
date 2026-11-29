@@ -234,31 +234,31 @@ a { color: var(--l-treats); }
 @keyframes lodIn { from { opacity: 0; } to { opacity: 1; } }
 /* Nested zoom: the map is scaled, but labels, dots and cards stay a fixed size on screen.
    Each concept's size on screen (set from script as --fs / --ds) decides whether it shows as a label or a dot. */
-.stage[data-lod="nest"] .node { width: max-content; transform-origin: 0 0; transform: scale(var(--kinv, 1)) translate(-50%, -50%); flex-direction: column; gap: 3px; }
-.stage[data-lod="nest"] .node .nlabel { font-size: var(--fs, 13px); max-width: var(--mw, 200px); box-sizing: content-box; white-space: normal; text-align: center; justify-content: center; text-wrap: balance; overflow-wrap: break-word; }
-.stage[data-lod="nest"] .node.d0 .nlabel { font-size: var(--fs, 28px); }
-.stage[data-lod="nest"] .node .badges { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 4px; display: flex; gap: 4px; align-items: center; }
+.stage[data-lod="nest"] .node { width: max-content; transform: translate(-50%, -50%); flex-direction: column; gap: .2em; font-size: var(--fs, 14px); }
+.stage[data-lod="nest"] .node .nlabel { font-size: var(--fs, 14px); white-space: nowrap; justify-content: center; text-align: center; }
+.stage[data-lod="nest"] .node .badges { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: .3em; display: flex; gap: .3em; align-items: center; }
+.stage[data-lod="nest"] .node .badges :is(.tog, .b-flag, .b-kept, .b-link) { font-size: calc(var(--fs, 14px) * .72); }
 .stage[data-lod="nest"] .node:not(:hover):not(.sel) .badges :is(.tog:not(.closed), .b-link, .b-kept) { display: none; }
 .stage[data-lod="nest"] .node.nofc .fcard { display: none; }
 .stage[data-lod="nest"] .node.nd .txt, .stage[data-lod="nest"] .node.nd .badges :is(.tog, .b-kept, .b-link) { display: none; }
-.stage[data-lod="nest"] .node.nd .nlabel { padding: 0; width: var(--ds, 7px); height: var(--ds, 7px); min-width: 0; border-radius: 50%; background: var(--dc); border: 0; }
+.stage[data-lod="nest"] .node.nd .nlabel { position: relative; padding: 0; width: var(--ds, 7px); height: var(--ds, 7px); min-width: 0; border-radius: 50%; background: var(--dc); border: 0; box-shadow: none; outline: 0; }
 .stage[data-lod="nest"] .node.nd .nlabel::before { display: none; }
-.stage[data-lod="nest"] .node.nd .b-flag { position: absolute; left: 70%; top: -70%; font-size: 8px; }
-.stage[data-lod="nest"] .node.nd.facet, .stage[data-lod="nest"] .node.nh { visibility: hidden; pointer-events: none; }
-.stage[data-lod="nest"] .node.nd .nlabel { position: relative; }
-.stage[data-lod="nest"] .node.nd .nlabel::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* a bigger tap target than the dot */
+.stage[data-lod="nest"] .node.nd .nlabel::after { content: ""; position: absolute; inset: calc(var(--ds, 7px) * -1.2); border-radius: 50%; } /* a bigger tap target than the dot */
+.stage[data-lod="nest"] .node.nd .b-flag { position: absolute; left: 70%; top: -70%; font-size: calc(var(--fs, 14px) * .5); }
+.stage[data-lod="nest"] .node.nd.facet .nlabel { border-radius: 2px; transform: rotate(45deg); } /* a heading tag, zoomed out: a small diamond */
+.stage[data-lod="nest"] .node.nh { visibility: hidden; pointer-events: none; }
 .stage[data-lod="nest"] .node:not(.nd) .txt { animation: lodIn .3s ease-out; }
-.stage[data-lod="nest"] .node .mcard, .stage[data-lod="nest"] .node .fcard { top: 100%; }
+/* Cards stay a readable size on screen whatever the zoom. */
+.stage[data-lod="nest"] .node .mcard, .stage[data-lod="nest"] .node .fcard { top: 100%; transform-origin: 0 0; transform: scale(var(--kinv, 1)) translateX(-50%); }
 .stage[data-lod="nest"] { --u: calc(1px * var(--kinv, 1)); } /* one screen pixel, in map units */
-.stage[data-lod="nest"] .te { stroke-width: calc(1.6 * var(--u)); stroke-linecap: round; }
-.stage[data-lod="nest"] .te.thin { stroke-width: var(--u); opacity: .4; }
-.stage[data-lod="nest"] .xe { stroke-width: calc(1.6 * var(--u)); stroke-dasharray: calc(6 * var(--u)) calc(5 * var(--u)); }
-.stage[data-lod="nest"] .xe.x-treats { stroke-dasharray: calc(7 * var(--u)) calc(5 * var(--u)); }
-.stage[data-lod="nest"] .xe.x-causes { stroke-width: calc(2.2 * var(--u)); stroke-dasharray: calc(2 * var(--u)) calc(5 * var(--u)); }
-.stage[data-lod="nest"] .xe.x-ineffective { stroke-dasharray: calc(10 * var(--u)) calc(4 * var(--u)) calc(2 * var(--u)) calc(4 * var(--u)); }
-.stage[data-lod="nest"] .xe.on { stroke-width: calc(2.6 * var(--u)); }
-.stage[data-lod="nest"] .xl { font-size: calc(11.5px * var(--kinv, 1)); stroke-width: calc(5px * var(--kinv, 1)); }
-.stage[data-lod="nest"] .section { border-radius: calc(28px * var(--kinv, 1)); border-width: calc(1px * var(--kinv, 1)); }
+.stage[data-lod="nest"] .te { stroke-width: max(var(--w, 2px), calc(.6 * var(--u))); stroke-linecap: round; }
+.stage[data-lod="nest"] .xe { stroke-width: max(2.4px, calc(.8 * var(--u))); stroke-dasharray: 9px 7px; }
+.stage[data-lod="nest"] .xe.x-treats { stroke-dasharray: 10px 7px; }
+.stage[data-lod="nest"] .xe.x-causes { stroke-width: max(3.2px, var(--u)); stroke-dasharray: 3px 7px; }
+.stage[data-lod="nest"] .xe.x-ineffective { stroke-dasharray: 14px 6px 3px 6px; }
+.stage[data-lod="nest"] .xe.on { stroke-width: max(3.6px, calc(1.2 * var(--u))); }
+.stage[data-lod="nest"] .xl { font-size: 15px; stroke-width: 6px; }
+.stage[data-lod="nest"] .section { border-radius: 44px; border-width: max(2px, var(--u)); }
 /* Box titles are part of the map: the same size in every box, growing and shrinking with the box itself. */
 .stage[data-lod="nest"] .sec-label { font-size: 84px; letter-spacing: .1em; left: 92px; top: 70px; max-width: calc(100% - 184px); }
 
@@ -1110,43 +1110,73 @@ function demoModel() {
   return { C, L, F, S };
 }
 
-/* ================= Layout: top-down trees that open up as you zoom ================= */
-// Each subject is a family tree: the concept at the top, its sub-concepts in a row underneath, theirs
-// underneath those, and so on. Every concept owns a strip of its parent's width, and each level is drawn
-// smaller than the one above, so siblings sit right beside each other and a whole branch stays under its
-// parent instead of spreading sideways. Zoomed out, the deeper levels are dots; zooming into a concept
-// gives its strip room on screen and its sub-concepts' labels appear.
-const NEST = { R0: 420, DROP: 0.34, ONE: 0.62, LABEL: 40, DOT: 3 };
+/* ================= Layout: compact top-down trees, drawn like a picture ================= */
+// The map is one fixed picture that zooming only magnifies: every label, dot, line and corner has a single
+// size on the map and never resizes itself. Each generation's text is a fixed size, a step smaller than the
+// one above (so deep branches stay compact), and every label has its own room, so siblings sit close
+// together without ever overlapping and nothing moves when labels appear. Zoomed out, a generation too small
+// to read is drawn as dots in the same places; zooming in, the whole generation turns into text at once.
+// Headings that group sub-concepts ("Ulcers by etiology", "Processes") are small tags that keep their place
+// at every zoom; the concepts under them stay the same size as their cousins.
+const NEST = { R0: 420, F0: 40, RATIO: 0.58, READ: 9.5, GAP: 0.85, FACET: 0.72, DOT: 0.5 };
+const lvlFs = l => NEST.F0 * Math.pow(NEST.RATIO, l);
 let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
-// r: half the width of a concept's strip (its size, for zoom), d: depth, box: [x0, y0, x1, y1] around its whole branch.
-// g: the size every concept in the same generation of the same tree is drawn at (so a row reads evenly).
-let nest = { r: {}, d: {}, g: {}, box: {}, kids: {}, minR: 1 };
-function nestTree(r, W, x0, y0, pos, kidsOf, count) {
-  (function place(id, cx, y, w, d) {
-    pos[id] = { x: cx, y }; nest.r[id] = w / 2; nest.d[id] = d;
-    const box = [cx - w / 2, y - w * 0.12, cx + w / 2, y + w * 0.12];
-    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length;
-    if (n) {
-      // Sub-concepts share the parent's width, a little more to those with bigger branches of their own.
-      const wt = ks.map(k => Math.pow(count(k), 0.35)), tot = wt.reduce((a, b) => a + b, 0);
-      const span = n === 1 ? w * NEST.ONE : w;
-      let c = cx - span / 2; const ky = y + w * NEST.DROP;
-      ks.forEach((k, i) => {
-        const kw = span * wt[i] / tot; place(k, c + kw / 2, ky, kw, d + 1); c += kw;
-        const b = nest.box[k]; box[1] = Math.min(box[1], b[1]); box[3] = Math.max(box[3], b[3]);
-      });
-    }
-    nest.box[id] = box;
-  })(r, x0 + W / 2, y0 + W * 0.12, W, 0);
+// r: half the width of a concept's branch, d: depth, fs: its text size on the map, rfs: the size its generation
+// is read at (a heading tag reads with the concepts beside it), box: [x0, y0, x1, y1] around its whole branch.
+let nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, kids: {}, minFs: 1 };
+let measureCtx = null, fontFam = null;
+function labelW(id, d, facet, fs) {
+  if (!measureCtx) { measureCtx = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(document.documentElement); fontFam = [cs.getPropertyValue('--f-display').trim() || 'serif', cs.getPropertyValue('--f-body').trim() || 'sans-serif', cs.getPropertyValue('--f-mono').trim() || 'monospace']; }
+  let t = N[id] ? N[id].label : '';
+  if (facet) { t = t.toUpperCase(); measureCtx.font = `600 ${fs}px ${fontFam[2]}`; return measureCtx.measureText(t).width + t.length * fs * 0.11 + fs * 2 + 4; }
+  measureCtx.font = `${d === 0 ? 650 : d === 1 ? 600 : 500} ${fs}px ${d === 0 ? fontFam[0] : fontFam[1]}`;
+  return measureCtx.measureText(t).width + (d === 0 ? fs * 0.5 : d === 1 ? fs * 2.65 : fs * 2.4) + 3;
 }
-function treeSize(r, W, kidsOf, count) { // how tall a subject's tree is for a given width, without placing it
-  const h = (id, w) => {
-    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length; if (!n) return w * 0.12;
-    const wt = ks.map(k => Math.pow(count(k), 0.35)), tot = wt.reduce((a, b) => a + b, 0), span = n === 1 ? w * NEST.ONE : w;
-    return Math.max(w * 0.12, w * NEST.DROP + Math.max(...ks.map((k, i) => h(k, span * wt[i] / tot))));
-  };
-  return W * 0.12 + h(r, W);
+// Lay one subject's tree out with its top-left at (0, 0); returns its size. Fills pos/nest for every concept in it.
+// Rows are level: everything at the same depth sits on one line. Branches are packed by their outlines row by
+// row (a tidy tree), so a sub-concept sits as close to its siblings as its own branch allows, and a wide branch
+// tucks in under its neighbours instead of pushing the whole row apart.
+function treeLayout(r, kidsOf, pos) {
+  const I = {}, rowH = [], rowFacet = [], rowFs = [];
+  (function measure(id, lvl, d) {
+    const facet = d > 0 && !!N[id].facet, fs = facet ? lvlFs(lvl) * NEST.FACET : lvlFs(lvl);
+    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), kl = facet ? lvl : lvl + 1;
+    const lw = labelW(id, d, facet, fs), lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * (d === 1 ? 2.1 : 1.96);
+    I[id] = { lvl, d, facet, fs, ks, lw, lh };
+    rowH[d] = Math.max(rowH[d] || 0, lh); rowFs[d] = Math.max(rowFs[d] || 0, lvlFs(lvl)); rowFacet[d] = (rowFacet[d] ?? true) && facet;
+    ks.forEach(k => measure(k, kl, d + 1));
+  })(r, 0, 0);
+  // Outline of a branch: for each row below its top, the [left, right] reach relative to the concept's centre.
+  (function shape(id) {
+    const n = I[id], hw = n.lw / 2;
+    if (!n.ks.length) { n.c = [[-hw, hw]]; return; }
+    n.ks.forEach(shape);
+    let acc = null; n.off = [];
+    n.ks.forEach(k => {
+      const c = I[k].c;
+      if (!acc) { n.off.push(0); acc = c.map(x => x.slice()); return; }
+      let o = -Infinity;
+      for (let j = 0; j < Math.min(acc.length, c.length); j++) o = Math.max(o, acc[j][1] - c[j][0] + rowFs[n.d + 1 + j] * NEST.GAP);
+      n.off.push(o);
+      c.forEach((x, j) => { if (acc[j]) { acc[j][0] = Math.min(acc[j][0], x[0] + o); acc[j][1] = Math.max(acc[j][1], x[1] + o); } else acc[j] = [x[0] + o, x[1] + o]; });
+    });
+    const mid = (n.off[0] + n.off[n.off.length - 1]) / 2; // the concept sits centred over its first and last sub-concept
+    n.off = n.off.map(o => o - mid);
+    n.c = [[-hw, hw], ...acc.map(x => [x[0] - mid, x[1] - mid])];
+  })(r);
+  const rowY = [rowH[0] / 2];
+  for (let d = 1; d < rowH.length; d++) rowY[d] = rowY[d - 1] + rowH[d - 1] / 2 + rowFs[d] * (rowFacet[d] || rowFacet[d - 1] ? 1.1 : 1.9) + rowH[d] / 2;
+  const x0 = -Math.min(...I[r].c.map(x => x[0]));
+  (function place(id, x) {
+    const n = I[id], y = rowY[n.d];
+    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = lvlFs(n.lvl);
+    const box = [x - n.lw / 2, y - n.lh / 2, x + n.lw / 2, y + n.lh / 2];
+    n.ks.forEach((k, i) => { place(k, x + n.off[i]); const b = nest.box[k]; box[0] = Math.min(box[0], b[0]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); });
+    nest.box[id] = box; nest.r[id] = (box[2] - box[0]) / 2;
+  })(r, x0);
+  const B = nest.box[r];
+  return { w: B[2] - B[0], h: B[3] - B[1] };
 }
 // Pack boxes like puzzle pieces: each one goes in the lowest spot where it fits (skyline packing),
 // so trees sit side by side and stacked, with little empty space.
@@ -1204,19 +1234,17 @@ function layout() {
   return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, g: {}, box: {}, kids: {}, minR: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, kids: {}, minFs: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
-  const size = {}; const count = id => size[id] ?? (size[id] = (kidsOf[id] || []).reduce((t, k) => t + count(k), 1));
-  // Bigger subjects get a wider tree, so their deepest concepts don't end up tiny.
-  const treeW = r => 2 * NEST.R0 * Math.min(1.9, Math.max(0.85, Math.sqrt(count(r)) / 5));
-  const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.2, SG = R0 * 0.3;
-  const tH = {}; rs.forEach(r => { tH[r] = treeSize(r, treeW(r), kidsOf, count); });
+  const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.24, SG = R0 * 0.3;
+  // Each tree is laid out once at the origin, then moved into its place inside its section.
+  const local = {}, size = {}; rs.forEach(r => { local[r] = {}; size[r] = treeLayout(r, kidsOf, local[r]); });
   const secMap = {}; rs.forEach(r => (secMap[dom(r)] ||= []).push(r));
   const secs = Object.keys(secMap).sort().map(name => {
     const trees = secMap[name];
-    const at = bestPack(trees.map(r => ({ id: r, w: treeW(r), h: tH[r] })), GAP, GAP, 1.8);
-    const w = Math.max(...trees.map(r => at[r].x + treeW(r))) + PAD * 2;
-    const h = Math.max(...trees.map(r => at[r].y + tH[r])) + HEAD + PAD;
+    const at = bestPack(trees.map(r => ({ id: r, w: size[r].w, h: size[r].h })), GAP, GAP, 1.8);
+    const w = Math.max(...trees.map(r => at[r].x + size[r].w)) + PAD * 2;
+    const h = Math.max(...trees.map(r => at[r].y + size[r].h)) + HEAD + PAD;
     return { name, trees, at, w, h };
   });
   const lens = secs.find(sc => sc.name === LENS), rest = secs.filter(sc => sc.name !== LENS);
@@ -1228,15 +1256,17 @@ function layoutParts(rs, aspect) {
   secs.forEach(sc => {
     const S = rects[sc.name];
     sections.push({ name: sc.name, x: S.x, y: S.y, w: sc.w, h: sc.h });
-    sc.trees.forEach(r => nestTree(r, treeW(r), S.x + PAD + sc.at[r].x, S.y + HEAD + sc.at[r].y, pos, kidsOf, count));
+    sc.trees.forEach(r => {
+      const dx = S.x + PAD + sc.at[r].x, dy = S.y + HEAD + sc.at[r].y;
+      for (const id in local[r]) { pos[id] = { x: local[r][id].x + dx, y: local[r][id].y + dy }; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]; }
+    });
   });
-  for (const id in nest.r) nest.minR = Math.min(nest.minR, nest.r[id]);
-  // A generation's size is the average strip width in that row of that tree.
-  const gen = {}; for (const id in nest.r) { const key = rootOf(id) + '|' + nest.d[id], g = (gen[key] ||= [0, 0]); g[0] += nest.r[id]; g[1]++; }
-  for (const id in nest.r) { const g = gen[rootOf(id) + '|' + nest.d[id]]; nest.g[id] = g[0] / g[1]; }
+  for (const id in nest.fs) nest.minFs = Math.min(nest.minFs, nest.rfs[id]);
   nest.kids = kidsOf;
   const out = { sections, pos, nest }; nest = keep; return out;
 }
+// Text is measured for the layout, so once the fonts arrive, lay out again with their real widths.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureCtx = null; layoutCache = null; if (typeof ORDER !== 'undefined' && ORDER.length) relayout(false); });
 function renderSections() {
   const el = $('#secs');
   el.innerHTML = lastSections.map(s => `<div class="section dom-${slug(s.name)}${hiddenDomains.has(s.name) ? ' off' : ''}${focusSet ? ' out' : ''}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span class="sec-label">${esc(s.name)}</span></div>`).join('');
@@ -1742,13 +1772,11 @@ function drawEdges() {
   const rel = relatedSet();
   let t = '', x = '', lb = '';
   for (const id in els) {
-    if (nestVis[id] !== 2 && N[id] && N[id].facet) continue; // a heading shown as a dot: no line to it
-    let p = N[id] && N[id].parent;
-    if (p && N[p] && N[p].facet && nestVis[p] !== 2 && N[p].parent) p = N[p].parent; // its dots hang from the concept above
-    if (!p || !disp[p] || !disp[id] || !nestVis[id]) continue;
+    const p = N[id] && N[id].parent;
+    if (!p || !disp[p] || !disp[id] || !nestVis[id] || nest.rfs[id] == null) continue;
     const a = disp[p], b = disp[id];
     const fade = hiddenDomains.has(dom(id)) || (focusSet ? !(focusSet.has(id) && focusSet.has(p)) : (rel && !(rel.has(id) && rel.has(p))));
-    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}${nestVis[id] === 1 ? ' thin' : ''}" d="M${a.x} ${a.y}C${a.x} ${(a.y + b.y) / 2} ${b.x} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
+    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}" style="--w:${(nest.rfs[id] * 0.085).toFixed(2)}px" d="M${a.x} ${a.y}C${a.x} ${(a.y + b.y) / 2} ${b.x} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
@@ -1776,71 +1804,19 @@ let tweening = false, nestVis = {}, nestFs = {}, nestNoCard = {};
 let zoomMemo = null;
 function zoomRange() { // from a little past "everything" to close enough to read the smallest concept
   const pos = layout(), key = layoutCache && layoutCache.key + '|' + stage.clientWidth + 'x' + stage.clientHeight + (panelId ? 'p' : '');
-  if (!zoomMemo || zoomMemo.key !== key) zoomMemo = { key, lo: (fitTo(pos, 99, true) || { k: 0.05 }).k * 0.6, hi: Math.max(2, 320 / Math.max(0.5, nest.minR), labelNeeds().max * 1.4) };
+  if (!zoomMemo || zoomMemo.key !== key) zoomMemo = { key, lo: (fitTo(pos, 99, true) || { k: 0.05 }).k * 0.6, hi: Math.max(2, NEST.READ * 1.8 / Math.max(0.5, nest.minFs)) };
   return zoomMemo;
 }
-// Text is a fixed size on screen for each generation (top concept, then each level down). A concept is a dot
-// until its label fits in its own strip without touching its neighbours or the row above; a whole generation
-// of a tree turns into labels at the same moment, when the last of its labels fits. Inside the concept you've
-// clicked, its own branch opens up by itself, so its sub-concepts can be read as soon as you click it.
-const GEN_FS = [20, 15.5, 14, 13];
-const fsOf = d => GEN_FS[Math.min(d, 3)];
-const padOf = (d, fs) => d === 0 ? fs * 0.6 : d === 1 ? fs * 2.3 : fs * 2.05; // padding and the coloured dot
-let measureCtx = null, fontFam = null;
-function textW(t, d) {
-  if (!measureCtx) { measureCtx = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(document.documentElement); fontFam = [cs.getPropertyValue('--f-display').trim() || 'serif', cs.getPropertyValue('--f-body').trim() || 'sans-serif']; }
-  measureCtx.font = `${d === 0 ? 650 : d === 1 ? 600 : 500} ${fsOf(d)}px ${d === 0 ? fontFam[0] : fontFam[1]}`;
-  return measureCtx.measureText(t).width;
-}
-// For each concept: the narrowest its label can be (up to 3 lines), how tall it is then, and the zoom it needs.
-let needMemo = { key: null };
-function labelNeeds() {
-  const key = layoutCache && layoutCache.key;
-  if (needMemo.key === key) return needMemo;
-  const dims = {}, need = {}, gen = {};
-  for (const id in nest.r) {
-    const d = nest.d[id], fs = fsOf(d), lab = N[id] ? N[id].label : '';
-    const words = lab.split(/\s+/).filter(Boolean), total = textW(lab, d), widest = Math.max(0, ...words.map(w => textW(w, d)));
-    const tw = Math.min(total, Math.max(widest, total / 3 * 1.12)), lines = Math.max(1, Math.min(3, Math.ceil(total / Math.max(1, tw) - 0.01)));
-    dims[id] = { fs, tw, pad: padOf(d, fs), w: tw + padOf(d, fs), h: lines * fs * 1.25 + fs * (d === 1 ? 0.9 : 0.76) + 2 };
-  }
-  for (const id in nest.r) {
-    const D = dims[id], par = N[id] && N[id].parent, P = par && dims[par];
-    let k = D.w / (2 * nest.r[id] * 0.92); // fits its own strip, with a little air between siblings
-    if (P && layoutCache.pos[par] && layoutCache.pos[id]) { const dy = layoutCache.pos[id].y - layoutCache.pos[par].y; if (dy > 0) k = Math.max(k, (P.h / 2 + D.h / 2 + 10) / dy); }
-    need[id] = k;
-    const g = rootOf(id) + '|' + nest.d[id]; gen[g] = Math.max(gen[g] || 0, k);
-  }
-  const genNeed = {}; for (const id in nest.r) genNeed[id] = gen[rootOf(id) + '|' + nest.d[id]];
-  needMemo = { key, dims, need, genNeed, max: Math.max(0, ...Object.values(need)) };
-  return needMemo;
-}
-// The zoom at which each depth of a concept's own branch can all be read.
-function branchNeeds(id) {
-  const { need } = labelNeeds(), out = {}, d0 = nest.d[id] || 0;
-  subtree(id).forEach(x => { if (x === id || nest.d[x] == null) return; const d = nest.d[x] - d0; out[d] = Math.max(out[d] || 0, need[x] || 0); });
-  return out;
-}
-let selNeedFor = null, selNeed = null;
+// A generation is text once it's big enough on screen to read, and a dot (same place, same size every time) until then.
 function nestPaint() {
-  const k = view.k, L = labelNeeds();
-  if (selNeedFor !== (sel || '') + '|' + L.key) { selNeedFor = (sel || '') + '|' + L.key; selNeed = sel && nest.r[sel] != null ? { set: subtree(sel), by: branchNeeds(sel), d0: nest.d[sel] } : null; }
-  let changed = false;
+  const k = view.k; let changed = false;
   for (const id in els) {
-    const r = nest.r[id]; if (r == null) continue;
-    const el = els[id], d = nest.d[id], own = r * k, D = L.dims[id];
-    const thresh = selNeed && selNeed.set.has(id) && id !== sel ? selNeed.by[d - selNeed.d0] : L.genNeed[id];
-    const must = d === 0 || id === sel || id === focusId;
-    const v = must || k >= thresh ? 2 : own >= NEST.DOT ? 1 : 0;
+    const fs = nest.fs[id]; if (fs == null) continue;
+    const el = els[id], d = nest.d[id], must = d === 0 || id === sel || id === focusId;
+    const v = must || nest.rfs[id] * k >= NEST.READ ? 2 : fs * NEST.DOT * k >= 1 ? 1 : 0;
     if (v !== nestVis[id]) { nestVis[id] = v; changed = true; el.classList.toggle('nd', v === 1); el.classList.toggle('nh', v === 0); }
-    if (v === 2) {
-      const mw = Math.round(Math.max(D.tw, Math.min(360, own * 2 * 0.92 - D.pad)));
-      if (mw !== nestFs[id]) { nestFs[id] = mw; el.style.setProperty('--fs', D.fs + 'px'); el.style.setProperty('--mw', mw + 'px'); }
-      if (nestNoCard[id] !== (own < 150)) { nestNoCard[id] = own < 150; el.classList.toggle('nofc', own < 150); }
-    } else if (v === 1) {
-      const ds = Math.round(Math.min(10, Math.max(4, own * 0.22)));
-      if (-ds !== nestFs[id]) { nestFs[id] = -ds; el.style.setProperty('--ds', ds + 'px'); }
-    }
+    if (nestFs[id] !== fs) { nestFs[id] = fs; el.style.setProperty('--fs', fs + 'px'); el.style.setProperty('--ds', (fs * NEST.DOT).toFixed(2) + 'px'); }
+    const small = fs * k < 11; if (nestNoCard[id] !== small) { nestNoCard[id] = small; el.classList.toggle('nofc', small); }
   }
   return changed;
 }
@@ -2070,7 +2046,8 @@ function frameBranch(id) {
   const p = layout()[id], b = nest.box[id]; if (!p || !b) return;
   const { w, h } = usableRect(), top = 70, pad = 36, r = nest.r[id] || 100;
   const bw = b[2] - b[0], bh = b[3] - b[1];
-  const fitK = Math.min((w - 2 * pad) / bw, (h - top - pad) / bh, 300 / r), kidsK = (branchNeeds(id)[1] || 0) * 1.04;
+  const ks = (nest.kids[id] || []).filter(x => nest.rfs[x] && !collapsed.has(id));
+  const fitK = Math.min((w - 2 * pad) / bw, (h - top - pad) / bh, 300 / r), kidsK = ks.length ? NEST.READ * 1.04 / Math.min(...ks.map(x => nest.rfs[x])) : 0;
   const k = Math.min(zoomRange().hi, Math.max(zoomRange().lo, fitK, kidsK));
   // If the whole branch is too wide to show at a readable size, keep the clicked concept in the middle instead.
   const x = bw * k <= w - 2 * pad ? pad + (w - 2 * pad - bw * k) / 2 - b[0] * k : w / 2 - p.x * k;

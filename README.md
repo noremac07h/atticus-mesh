@@ -15,19 +15,19 @@ the Habit Tracker, Cookbook and Atticus, behind the same login.
 
 Nothing in the notes is treated as an instruction.
 
-The map is a set of top-down family trees, one per subject, inside a box per
-system. Each concept owns a strip of its parent's width and every level is drawn
-smaller than the one above, so siblings sit side by side and a branch stays
-under its parent. Zoomed out, deep levels are dots; zooming into a concept gives
-it room and its sub-concepts' labels appear. Box titles scale with their box.
-Zooming in glides the branch you're pointing at toward the middle of the screen.
+The map is one fixed picture that zooming only magnifies: a top-down family
+tree per subject, in a box per system. Every label, dot, line, corner and
+title has a single size on the map and never resizes itself. Each generation's
+text is a step smaller than the one above, and branches are packed by their
+outlines row by row, so siblings sit close and nothing overlaps. A generation
+too small to read shows as dots in the same places, and turns into text all at
+once as you zoom in. Heading tags ("Processes", "Ulcers by etiology") keep
+their place at every zoom; the concepts under them match their cousins' size.
 
-Text is one fixed size per generation; a generation turns from dots to labels
-all at once, when every label in it fits without overlapping. Clicking a concept
-on a laptop opens its notes in the right-hand panel, frames its branch on the
-map (its sub-concepts readable), and slides the sidebar away (the menu button
-top-left brings it back). A highlighted concept in the notes opens a second card
-in the lower half of the panel.
+Clicking a concept on a laptop opens its notes in the right-hand panel, frames
+its branch with its sub-concepts readable, and slides the sidebar away (the
+menu button top-left brings it back). A highlighted concept in the notes opens
+a second card in the lower half of the panel.
 
 Appearance (Auto / Light / Dark) is the button by the title; the choice is
 stored as `atticus-theme` in localStorage, shared with the other Atticus apps.
