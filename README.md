@@ -22,7 +22,9 @@ text is a step smaller than the one above. Long labels wrap to two lines (a
 bracket starts the second). Branches are packed by their outlines, and a
 sub-concept with a lot under it drops its row a step lower to spread out
 underneath its siblings when that makes the tree narrower. Lines run down,
-across and down, like a family tree, and nothing is drawn over them. A generation
+across and down, like a family tree, one even grey path per concept, and
+nothing (label or line) is ever drawn across another line. Every concept has
+the same plain label; its subject's colour is only the small dot. A generation
 too small to read shows as dots in the same places, and turns into text all at
 once as you zoom in. Heading tags ("Processes", "Ulcers by etiology") keep
 their place at every zoom; the concepts under them match their cousins' size.

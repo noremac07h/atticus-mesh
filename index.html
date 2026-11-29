@@ -74,7 +74,8 @@ a { color: var(--l-treats); }
   .app.side-away > main { grid-column: 2; grid-row: 1; }
   .app.side-away > .side { display: none; }
   .app.side-away #stage.panel-open #lod { display: none; } /* the map is narrower: keep the bottom bar from crowding */
-  .side-btn { position: absolute; top: 0; right: 40px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 9px; cursor: pointer; }
+  .brand .theme-btn { right: 40px; }
+  .side-btn { position: absolute; top: 0; right: 0; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 9px; cursor: pointer; }
   .side-btn:hover, .side-pull:hover { color: var(--ink); border-color: var(--ink-3); }
   .side-pull { position: fixed; z-index: 41; top: 22px; left: 22px; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink-2); box-shadow: var(--shadow); cursor: pointer; }
   .side-pull[hidden] { display: none; }
@@ -248,7 +249,16 @@ a { color: var(--l-treats); }
 /* Cards stay a readable size on screen whatever the zoom. */
 .stage[data-lod="nest"] .node .mcard, .stage[data-lod="nest"] .node .fcard { top: 100%; transform-origin: 0 0; transform: scale(var(--kinv, 1)) translateX(-50%); }
 .stage[data-lod="nest"] { --u: calc(1px * var(--kinv, 1)); } /* one screen pixel, in map units */
-.stage[data-lod="nest"] .te { stroke-width: max(var(--w, 2px), calc(.6 * var(--u))); stroke-linecap: round; }
+.stage[data-lod="nest"] .te { stroke: color-mix(in srgb, var(--ink) 38%, var(--canvas)); opacity: 1; stroke-width: max(var(--w, 2px), calc(.6 * var(--u))); stroke-linecap: round; stroke-linejoin: round; }
+.stage[data-lod="nest"] .te.fade { opacity: .15; }
+/* Every concept looks the same: a plain label with its subject's colour only on the small dot. Generations
+   differ by size (and the first one by weight), headings are dashed tags, the subject's own title is underlined. */
+.stage[data-lod="nest"] .node:not(.d0):not(.facet):not(.missing):not(.nd) .nlabel { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font-weight: 500; opacity: 1; }
+.stage[data-lod="nest"] .node.d1:not(.facet):not(.nd) .nlabel { font-weight: 600; }
+.stage[data-lod="nest"] .node.d0 .nlabel { background: transparent; }
+.stage[data-lod="nest"] .node.facet:not(.nd) .nlabel { background: var(--canvas); color: var(--ink-2); border-color: var(--ink-3); }
+.stage[data-lod="nest"] .node.sel:not(.nd) .nlabel, .stage[data-lod="nest"] .node.froot:not(.nd) .nlabel { box-shadow: 0 0 0 .16em var(--dc); border-color: var(--dc); }
+.stage[data-lod="nest"] .node.d0.sel .nlabel { box-shadow: none; }
 .stage[data-lod="nest"] .xe { stroke-width: max(2.4px, calc(.8 * var(--u))); stroke-dasharray: 9px 7px; }
 .stage[data-lod="nest"] .xe.x-treats { stroke-dasharray: 10px 7px; }
 .stage[data-lod="nest"] .xe.x-causes { stroke-width: max(3.2px, var(--u)); stroke-dasharray: 3px 7px; }
@@ -1162,7 +1172,12 @@ function treeLayout(r, kidsOf, pos) {
     ks.forEach(k => measure(k, kl, d + 1));
   })(r, 0, 0);
   // A sub-concept's outline relative to its own centre, with its own sub-concepts dropped `low` steps.
-  const outline = k => { const n = I[k]; return n.ks.length ? [n.own, ...shift(n.below, 0, n.low * n.step)] : [n.own]; };
+  const outline = k => {
+    const n = I[k]; if (!n.ks.length) return [n.own];
+    const t = lvlFs(n.kl) * 0.25, out = [n.own, ...shift(n.below, 0, n.low * n.step)];
+    if (n.low) out.push(seg(n.lh / 2, n.lh / 2 + n.low * n.step + t, -t, t)); // its trunk, stretched down to the dropped row
+    return out;
+  };
   function pack(n) {
     const gap = lvlFs(n.kl) * NEST.GAP, off = []; let acc = [];
     n.ks.forEach((k, i) => {
@@ -1201,7 +1216,8 @@ function treeLayout(r, kidsOf, pos) {
     const busY = n.ky - kh / 2 - drop / 2, t = lvlFs(n.kl) * 0.25;
     const xs = n.off, kids = shift(P.acc, 0, n.ky);
     // The lines: a trunk down from this concept, a bar across, and a drop to each sub-concept (taller if its row is lower).
-    n.below = [seg(n.lh / 2, busY + t, -t, t), seg(busY - t, busY + t, Math.min(...xs) - t, Math.max(...xs) + t), ...kids];
+    const drops = n.ks.map((k, i) => seg(busY - t, n.ky - I[k].lh / 2, xs[i] - t, xs[i] + t));
+    n.below = [seg(n.lh / 2, busY + t, -t, t), seg(busY - t, busY + t, Math.min(...xs) - t, Math.max(...xs) + t), ...drops, ...kids];
   })(r);
   (function place(id, x, y) {
     const n = I[id];
@@ -1646,7 +1662,7 @@ function makeEl(id) {
 }
 function paintEl(id) {
   const n = N[id], el = els[id], d = depth(id), ks = kids(id);
-  const colorDom = n.ref && N[n.ref] ? dom(n.ref) : dom(id);
+  const colorDom = dom(id); // one colour per tree, even for a concept that points to another subject
   el.className = `node d${Math.min(d, 3)} dom-${slug(colorDom)}${d >= 2 ? ' dg2' : ''}${d >= 3 ? ' dg3' : ''}${ks.length ? ' has-kids' : ' leaf'}${n.facet ? ' facet' : ''}${n.virtual ? ' virtual' : ''}${n.missing ? ' missing' : ''}${n.tier === 'also' ? ' tier-also' : n.tier === 'core' ? ' tier-core' : ''}`;
   if (nestVis[id] === 1) el.classList.add('nd'); else if (nestVis[id] === 0) el.classList.add('nh');
   if (nestNoCard[id]) el.classList.add('nofc');
@@ -1814,23 +1830,34 @@ $('#sheet').addEventListener('click', e => {
   const btn = e.target.closest('[data-act]'); if (btn) handleCardAction(btn, true, sel);
 });
 function syncPush() {} // cards float over the map; nothing moves out of their way
-// Down from the concept, across at its bar, and down to the sub-concept, with rounded corners.
-function treePath(a, b, by, fs) {
-  if (by == null || !(by > a.y && by < b.y)) by = (a.y + b.y) / 2;
-  const dx = b.x - a.x, r = Math.min(Math.abs(dx) / 2, fs * 0.5, (by - a.y) / 2, (b.y - by) / 2);
-  if (Math.abs(dx) < 0.5 || r <= 0) return `M${a.x} ${a.y}V${by}H${b.x}V${b.y}`;
-  const sx = Math.sign(dx);
-  return `M${a.x} ${a.y}V${by - r}Q${a.x} ${by} ${a.x + sx * r} ${by}H${b.x - sx * r}Q${b.x} ${by} ${b.x} ${by + r}V${b.y}`;
-}
 function drawEdges() {
   const rel = relatedSet();
   let t = '', x = '', lb = '';
+  // One path per concept: down from it, across its bar, and down to each sub-concept, drawn once so every
+  // line is the same colour and weight (overlapping copies would make shared parts look darker).
+  const groups = {};
   for (const id in els) {
     const p = N[id] && N[id].parent;
     if (!p || !disp[p] || !disp[id] || !nestVis[id] || nest.rfs[id] == null) continue;
-    const a = disp[p], b = disp[id];
-    const fade = hiddenDomains.has(dom(id)) || (focusSet ? !(focusSet.has(id) && focusSet.has(p)) : (rel && !(rel.has(id) && rel.has(p))));
-    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}" style="--w:${(nest.rfs[id] * 0.085).toFixed(2)}px" d="${treePath(a, b, nest.bus[p], nest.rfs[id])}"/>`;
+    (groups[p] ||= []).push(id);
+  }
+  for (const p in groups) {
+    const a = disp[p], ks = groups[p].map(id => ({ id, x: disp[id].x, y: disp[id].y })).sort((u, v) => u.x - v.x);
+    const ky = Math.min(...ks.map(k => k.y)); let by = nest.bus[p];
+    if (by == null || !(by > a.y && by < ky)) by = (a.y + ky) / 2;
+    const fs = nest.rfs[ks[0].id], r = Math.min(fs * 0.5, (by - a.y) / 2, (ky - by) / 2);
+    const out = hiddenDomains.has(dom(p)) || (focusSet && !focusSet.has(p));
+    let d = '';
+    const L = ks[0], R = ks[ks.length - 1];
+    if (ks.length === 1 && Math.abs(L.x - a.x) < 0.5) d = `M${a.x} ${a.y}V${L.y}`;
+    else {
+      d = `M${a.x} ${a.y}V${by}`;
+      const lr = Math.min(r, Math.max(0, (a.x - L.x) / 2) || r), rr = Math.min(r, Math.max(0, (R.x - a.x) / 2) || r);
+      d += L.x < a.x - 0.5 ? `M${L.x} ${L.y}V${by + lr}Q${L.x} ${by} ${L.x + lr} ${by}H${a.x}` : '';
+      d += R.x > a.x + 0.5 ? `M${R.x} ${R.y}V${by + rr}Q${R.x} ${by} ${R.x - rr} ${by}H${a.x}` : '';
+      ks.forEach(k => { if ((k !== L || L.x >= a.x - 0.5) && (k !== R || R.x <= a.x + 0.5)) d += `M${k.x} ${by}V${k.y}`; });
+    }
+    t += `<path class="te${out ? ' fade' : ''}" style="--w:${(fs * 0.085).toFixed(2)}px" d="${d}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
