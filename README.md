@@ -22,5 +22,12 @@ under its parent. Zoomed out, deep levels are dots; zooming into a concept gives
 it room and its sub-concepts' labels appear. Box titles scale with their box.
 Zooming in glides the branch you're pointing at toward the middle of the screen.
 
+Text is one fixed size per generation; a generation turns from dots to labels
+all at once, when every label in it fits without overlapping. Clicking a concept
+on a laptop opens its notes in the right-hand panel, frames its branch on the
+map (its sub-concepts readable), and slides the sidebar away (the menu button
+top-left brings it back). A highlighted concept in the notes opens a second card
+in the lower half of the panel.
+
 Appearance (Auto / Light / Dark) is the button by the title; the choice is
 stored as `atticus-theme` in localStorage, shared with the other Atticus apps.
