@@ -67,23 +67,20 @@ a { color: var(--l-treats); }
 }
 
 /* ---------- Sidebar ---------- */
-/* While a concept's notes are open on a laptop, the sidebar slides away to give the map room;
-   the menu button pulls it back out over the map. */
+/* The sidebar can be hidden to give the map the whole width: with the button by the title, or by itself
+   while a concept's notes are open. The button's arrow points the way the sidebar will go. */
 @media (min-width: 821px) {
-  .app { transition: grid-template-columns .25s ease; }
   .app.side-away { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
   .app.side-away > main { grid-column: 2; grid-row: 1; }
-  .side-pull[hidden] { display: none; }
+  .app.side-away > .side { display: none; }
   .app.side-away #stage.panel-open #lod { display: none; } /* the map is narrower: keep the bottom bar from crowding */
-  .app.side-away .side { position: fixed; z-index: 40; top: 12px; bottom: 12px; left: 12px; width: 272px; padding: 14px 14px 14px 16px; box-sizing: border-box;
-    background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transform: translateX(calc(-100% - 20px)); transition: transform .22s ease; }
-  .app.side-away.side-out .side { transform: none; }
-  .side-pull { position: fixed; z-index: 41; top: 22px; left: 22px; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; }
-  .side-pull:hover { border-color: var(--ink-3); }
-  .app.side-out .side-pull { left: 296px; }
+  .side-btn { position: absolute; top: 0; right: 40px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 9px; cursor: pointer; }
+  .side-btn:hover, .side-pull:hover { color: var(--ink); border-color: var(--ink-3); }
+  .side-pull { position: fixed; z-index: 41; top: 22px; left: 22px; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink-2); box-shadow: var(--shadow); cursor: pointer; }
+  .side-pull[hidden] { display: none; }
   .app.side-away #stage .hud-tl { padding-left: 52px; }
 }
-@media (max-width: 820px) { .side-pull { display: none !important; } }
+@media (max-width: 820px) { .side-pull, .side-btn { display: none !important; } }
 .side { display: flex; flex-direction: column; gap: 18px; min-width: 0; overflow-y: auto; padding: 4px 2px 4px 0; }
 .brand h1 { font-family: var(--f-display); font-weight: 650; font-size: 26px; letter-spacing: -.01em; margin: 0; line-height: 1.1; }
 .brand p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
@@ -235,7 +232,7 @@ a { color: var(--l-treats); }
 /* Nested zoom: the map is scaled, but labels, dots and cards stay a fixed size on screen.
    Each concept's size on screen (set from script as --fs / --ds) decides whether it shows as a label or a dot. */
 .stage[data-lod="nest"] .node { width: max-content; transform: translate(-50%, -50%); flex-direction: column; gap: .2em; font-size: var(--fs, 14px); }
-.stage[data-lod="nest"] .node .nlabel { font-size: var(--fs, 14px); white-space: nowrap; justify-content: center; text-align: center; }
+.stage[data-lod="nest"] .node .nlabel { font-size: var(--fs, 14px); white-space: nowrap; justify-content: center; text-align: center; line-height: 1.2; }
 .stage[data-lod="nest"] .node .badges { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: .3em; display: flex; gap: .3em; align-items: center; }
 .stage[data-lod="nest"] .node .badges :is(.tog, .b-flag, .b-kept, .b-link) { font-size: calc(var(--fs, 14px) * .72); }
 .stage[data-lod="nest"] .node:not(:hover):not(.sel) .badges :is(.tog:not(.closed), .b-link, .b-kept) { display: none; }
@@ -767,10 +764,10 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
   <button data-tab="search"><span><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Search</button>
 </nav>
 <div class="app">
-  <button type="button" class="side-pull" id="side-pull" aria-label="Show the menu" title="Show the menu" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <button type="button" class="side-pull" id="side-pull" aria-label="Show the sidebar" title="Show the sidebar" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M13 9l3 3-3 3"/></svg></button>
   <aside class="side">
     <div class="brand">
-<button type="button" class="theme-btn" data-theme-toggle aria-label="Change appearance"></button>
+<button type="button" class="theme-btn" data-theme-toggle aria-label="Change appearance"></button><button type="button" class="side-btn" id="side-btn" aria-label="Hide the sidebar" title="Hide the sidebar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button>
       <h1>Study Mesh</h1>
       <p>Everything you've talked through, organized and connected.</p>
     </div>
@@ -1124,58 +1121,103 @@ let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
 // r: half the width of a concept's branch, d: depth, fs: its text size on the map, rfs: the size its generation
 // is read at (a heading tag reads with the concepts beside it), box: [x0, y0, x1, y1] around its whole branch.
-let nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, kids: {}, minFs: 1 };
+let nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, bus: {}, lines: {}, kids: {}, minFs: 1 };
 let measureCtx = null, fontFam = null;
-function labelW(id, d, facet, fs) {
+function textW(t, d, facet, fs) {
   if (!measureCtx) { measureCtx = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(document.documentElement); fontFam = [cs.getPropertyValue('--f-display').trim() || 'serif', cs.getPropertyValue('--f-body').trim() || 'sans-serif', cs.getPropertyValue('--f-mono').trim() || 'monospace']; }
-  let t = N[id] ? N[id].label : '';
-  if (facet) { t = t.toUpperCase(); measureCtx.font = `600 ${fs}px ${fontFam[2]}`; return measureCtx.measureText(t).width + t.length * fs * 0.11 + fs * 2 + 4; }
+  if (facet) { measureCtx.font = `600 ${fs}px ${fontFam[2]}`; return measureCtx.measureText(t.toUpperCase()).width + t.length * fs * 0.11; }
   measureCtx.font = `${d === 0 ? 650 : d === 1 ? 600 : 500} ${fs}px ${d === 0 ? fontFam[0] : fontFam[1]}`;
-  return measureCtx.measureText(t).width + (d === 0 ? fs * 0.5 : d === 1 ? fs * 2.65 : fs * 2.4) + 3;
+  return measureCtx.measureText(t).width;
+}
+const padW = (d, facet, fs) => facet ? fs * 2 + 4 : (d === 0 ? fs * 0.5 : d === 1 ? fs * 2.65 : fs * 2.4) + 3;
+// Long labels go on two lines, split where the two lines come out most even; a bracket starts the second
+// line ("Interleukin 5" over "(IL-5)"). Returns the lines and the width of the widest.
+function wrapLabel(t, d, facet, fs) {
+  const one = textW(t, d, facet, fs), words = t.split(' ');
+  if (d === 0 || words.length < 2 || one <= fs * 8) return { lines: [t], w: one };
+  let best = null;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), w = Math.max(textW(a, d, facet, fs), textW(b, d, facet, fs));
+    const score = w * (b.startsWith('(') ? 0.8 : 1);
+    if (!best || score < best.score) best = { score, lines: [a, b], w };
+  }
+  return best.w < one * 0.86 ? { lines: best.lines, w: best.w } : { lines: [t], w: one };
 }
 // Lay one subject's tree out with its top-left at (0, 0); returns its size. Fills pos/nest for every concept in it.
-// Rows are level: everything at the same depth sits on one line. Branches are packed by their outlines row by
-// row (a tidy tree), so a sub-concept sits as close to its siblings as its own branch allows, and a wide branch
-// tucks in under its neighbours instead of pushing the whole row apart.
+// Each branch has an outline (the boxes its labels and lines take up), and sub-concepts are packed side by side
+// as close as their outlines allow, so a wide branch tucks in under its neighbours. Where one sub-concept has a
+// lot under it, its row can drop a step lower and spread out underneath its siblings' rows, but only when that
+// makes the whole thing narrower. Lines run down, across and down again (like a family tree), and the outline
+// includes them, so nothing is ever drawn over a line.
 function treeLayout(r, kidsOf, pos) {
-  const I = {}, rowH = [], rowFacet = [], rowFs = [];
+  const I = {};
+  const seg = (t, b, l, r) => ({ t, b, l, r });
+  const shift = (S, dx, dy) => S.map(q => seg(q.t + dy, q.b + dy, q.l + dx, q.r + dx));
   (function measure(id, lvl, d) {
     const facet = d > 0 && !!N[id].facet, fs = facet ? lvlFs(lvl) * NEST.FACET : lvlFs(lvl);
     const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), kl = facet ? lvl : lvl + 1;
-    const lw = labelW(id, d, facet, fs), lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * (d === 1 ? 2.1 : 1.96);
-    I[id] = { lvl, d, facet, fs, ks, lw, lh };
-    rowH[d] = Math.max(rowH[d] || 0, lh); rowFs[d] = Math.max(rowFs[d] || 0, lvlFs(lvl)); rowFacet[d] = (rowFacet[d] ?? true) && facet;
+    const W = wrapLabel(N[id].label, d, facet, fs), lw = W.w + padW(d, facet, fs);
+    const lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * ((d === 1 ? 0.9 : 0.76) + 1.2 * W.lines.length);
+    I[id] = { lvl, kl, d, facet, fs, ks, lw, lh, lines: W.lines, low: 0 };
     ks.forEach(k => measure(k, kl, d + 1));
   })(r, 0, 0);
-  // Outline of a branch: for each row below its top, the [left, right] reach relative to the concept's centre.
-  (function shape(id) {
-    const n = I[id], hw = n.lw / 2;
-    if (!n.ks.length) { n.c = [[-hw, hw]]; return; }
-    n.ks.forEach(shape);
-    let acc = null; n.off = [];
-    n.ks.forEach(k => {
-      const c = I[k].c;
-      if (!acc) { n.off.push(0); acc = c.map(x => x.slice()); return; }
+  // A sub-concept's outline relative to its own centre, with its own sub-concepts dropped `low` steps.
+  const outline = k => { const n = I[k]; return n.ks.length ? [n.own, ...shift(n.below, 0, n.low * n.step)] : [n.own]; };
+  function pack(n) {
+    const gap = lvlFs(n.kl) * NEST.GAP, off = []; let acc = [];
+    n.ks.forEach((k, i) => {
+      const c = outline(k);
+      if (!i) { off.push(0); acc = c.slice(); return; }
       let o = -Infinity;
-      for (let j = 0; j < Math.min(acc.length, c.length); j++) o = Math.max(o, acc[j][1] - c[j][0] + rowFs[n.d + 1 + j] * NEST.GAP);
-      n.off.push(o);
-      c.forEach((x, j) => { if (acc[j]) { acc[j][0] = Math.min(acc[j][0], x[0] + o); acc[j][1] = Math.max(acc[j][1], x[1] + o); } else acc[j] = [x[0] + o, x[1] + o]; });
+      for (const q of c) for (const a of acc) if (a.t < q.b + gap * 0.3 && q.t < a.b + gap * 0.3) o = Math.max(o, a.r - q.l + gap);
+      if (!isFinite(o)) o = off[i - 1];
+      off.push(o); acc.push(...shift(c, o, 0));
     });
-    const mid = (n.off[0] + n.off[n.off.length - 1]) / 2; // the concept sits centred over its first and last sub-concept
-    n.off = n.off.map(o => o - mid);
-    n.c = [[-hw, hw], ...acc.map(x => [x[0] - mid, x[1] - mid])];
+    const mid = (off[0] + off[off.length - 1]) / 2;
+    return { off: off.map(o => o - mid), acc: shift(acc, -mid, 0) };
+  }
+  const extent = S => { let l = Infinity, r = -Infinity; for (const q of S) { l = Math.min(l, q.l); r = Math.max(r, q.r); } return r - l; };
+  (function shape(id) {
+    const n = I[id];
+    n.own = seg(-n.lh / 2, n.lh / 2, -n.lw / 2, n.lw / 2);
+    if (!n.ks.length) return;
+    n.ks.forEach(shape);
+    const allFacets = n.ks.every(k => I[k].facet), drop = lvlFs(n.kl) * (n.facet || allFacets ? 1.1 : 1.9);
+    const kh = Math.max(...n.ks.map(k => I[k].lh));
+    n.ky = n.lh / 2 + drop + kh / 2; n.drop = drop; n.step = kh + lvlFs(n.kl) * 1.9;
+    // Greedily drop the busiest sub-concepts' rows a step at a time while it narrows this branch.
+    let P = pack(n), w = extent(P.acc);
+    for (let it = 0; it < n.ks.length * 2; it++) {
+      let best = null;
+      for (const k of n.ks) {
+        const c = I[k]; if (!c.ks.length || c.low >= 2) continue;
+        c.low++; const Q = pack(n), qw = extent(Q.acc); c.low--;
+        if (qw < w * 0.97 && (!best || qw < best.w)) best = { k, P: Q, w: qw };
+      }
+      if (!best) break;
+      I[best.k].low++; P = best.P; w = best.w;
+    }
+    n.off = P.off;
+    const busY = n.ky - kh / 2 - drop / 2, t = lvlFs(n.kl) * 0.25;
+    const xs = n.off, kids = shift(P.acc, 0, n.ky);
+    // The lines: a trunk down from this concept, a bar across, and a drop to each sub-concept (taller if its row is lower).
+    n.below = [seg(n.lh / 2, busY + t, -t, t), seg(busY - t, busY + t, Math.min(...xs) - t, Math.max(...xs) + t), ...kids];
   })(r);
-  const rowY = [rowH[0] / 2];
-  for (let d = 1; d < rowH.length; d++) rowY[d] = rowY[d - 1] + rowH[d - 1] / 2 + rowFs[d] * (rowFacet[d] || rowFacet[d - 1] ? 1.1 : 1.9) + rowH[d] / 2;
-  const x0 = -Math.min(...I[r].c.map(x => x[0]));
-  (function place(id, x) {
-    const n = I[id], y = rowY[n.d];
-    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = lvlFs(n.lvl);
+  (function place(id, x, y) {
+    const n = I[id];
+    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = lvlFs(n.lvl); nest.lines[id] = n.lines;
     const box = [x - n.lw / 2, y - n.lh / 2, x + n.lw / 2, y + n.lh / 2];
-    n.ks.forEach((k, i) => { place(k, x + n.off[i]); const b = nest.box[k]; box[0] = Math.min(box[0], b[0]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); });
+    if (n.ks.length) {
+      const dy = n.low * n.step;
+      nest.bus[id] = y + dy + n.ky - Math.max(...n.ks.map(k => I[k].lh)) / 2 - n.drop / 2;
+      n.ks.forEach((k, i) => { place(k, x + n.off[i], y + dy + n.ky); const b = nest.box[k]; box[0] = Math.min(box[0], b[0]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); });
+    }
     nest.box[id] = box; nest.r[id] = (box[2] - box[0]) / 2;
-  })(r, x0);
-  const B = nest.box[r];
+  })(r, 0, I[r].lh / 2);
+  // Move the tree so its left edge is at 0.
+  const B = nest.box[r], dx = -B[0];
+  const ids = []; (function walk(id) { ids.push(id); I[id].ks.forEach(walk); })(r);
+  ids.forEach(id => { pos[id].x += dx; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1], b[2] + dx, b[3]]; });
   return { w: B[2] - B[0], h: B[3] - B[1] };
 }
 // Pack boxes like puzzle pieces: each one goes in the lowest spot where it fits (skyline packing),
@@ -1234,7 +1276,7 @@ function layout() {
   return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, kids: {}, minFs: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, bus: {}, lines: {}, kids: {}, minFs: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.24, SG = R0 * 0.3;
   // Each tree is laid out once at the origin, then moved into its place inside its section.
@@ -1243,7 +1285,10 @@ function layoutParts(rs, aspect) {
   const secs = Object.keys(secMap).sort().map(name => {
     const trees = secMap[name];
     const at = bestPack(trees.map(r => ({ id: r, w: size[r].w, h: size[r].h })), GAP, GAP, 1.8);
-    const w = Math.max(...trees.map(r => at[r].x + size[r].w)) + PAD * 2;
+    // A box is always wide enough for its whole title (84px mono capitals, as drawn by .sec-label).
+    textW('', 1, false, 10); measureCtx.font = `600 84px ${fontFam[2]}`;
+    const titleW = measureCtx.measureText(name.toUpperCase()).width + name.length * 84 * 0.1 + 184 + 8;
+    const w = Math.max(Math.max(...trees.map(r => at[r].x + size[r].w)) + PAD * 2, titleW);
     const h = Math.max(...trees.map(r => at[r].y + size[r].h)) + HEAD + PAD;
     return { name, trees, at, w, h };
   });
@@ -1258,7 +1303,7 @@ function layoutParts(rs, aspect) {
     sections.push({ name: sc.name, x: S.x, y: S.y, w: sc.w, h: sc.h });
     sc.trees.forEach(r => {
       const dx = S.x + PAD + sc.at[r].x, dy = S.y + HEAD + sc.at[r].y;
-      for (const id in local[r]) { pos[id] = { x: local[r][id].x + dx, y: local[r][id].y + dy }; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]; }
+      for (const id in local[r]) { pos[id] = { x: local[r][id].x + dx, y: local[r][id].y + dy }; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]; if (nest.bus[id] != null) nest.bus[id] += dy; }
     });
   });
   for (const id in nest.fs) nest.minFs = Math.min(nest.minFs, nest.rfs[id]);
@@ -1605,7 +1650,8 @@ function paintEl(id) {
   el.className = `node d${Math.min(d, 3)} dom-${slug(colorDom)}${d >= 2 ? ' dg2' : ''}${d >= 3 ? ' dg3' : ''}${ks.length ? ' has-kids' : ' leaf'}${n.facet ? ' facet' : ''}${n.virtual ? ' virtual' : ''}${n.missing ? ' missing' : ''}${n.tier === 'also' ? ' tier-also' : n.tier === 'core' ? ' tier-core' : ''}`;
   if (nestVis[id] === 1) el.classList.add('nd'); else if (nestVis[id] === 0) el.classList.add('nh');
   if (nestNoCard[id]) el.classList.add('nofc');
-  el.querySelector('.txt').textContent = n.label;
+  const ln = nest.lines && nest.lines[id]; // a long label is laid out on two lines
+  if (ln && ln.length > 1) el.querySelector('.txt').innerHTML = ln.map(esc).join('<br>'); else el.querySelector('.txt').textContent = n.label;
   el.querySelector('.nlabel').setAttribute('aria-label', n.label);
   let b = '';
   if (openFlag(id)) b += '<span class="b-flag" title="Possible mistake: needs your review"><span class="flag-ico">!</span></span>';
@@ -1768,6 +1814,14 @@ $('#sheet').addEventListener('click', e => {
   const btn = e.target.closest('[data-act]'); if (btn) handleCardAction(btn, true, sel);
 });
 function syncPush() {} // cards float over the map; nothing moves out of their way
+// Down from the concept, across at its bar, and down to the sub-concept, with rounded corners.
+function treePath(a, b, by, fs) {
+  if (by == null || !(by > a.y && by < b.y)) by = (a.y + b.y) / 2;
+  const dx = b.x - a.x, r = Math.min(Math.abs(dx) / 2, fs * 0.5, (by - a.y) / 2, (b.y - by) / 2);
+  if (Math.abs(dx) < 0.5 || r <= 0) return `M${a.x} ${a.y}V${by}H${b.x}V${b.y}`;
+  const sx = Math.sign(dx);
+  return `M${a.x} ${a.y}V${by - r}Q${a.x} ${by} ${a.x + sx * r} ${by}H${b.x - sx * r}Q${b.x} ${by} ${b.x} ${by + r}V${b.y}`;
+}
 function drawEdges() {
   const rel = relatedSet();
   let t = '', x = '', lb = '';
@@ -1776,7 +1830,7 @@ function drawEdges() {
     if (!p || !disp[p] || !disp[id] || !nestVis[id] || nest.rfs[id] == null) continue;
     const a = disp[p], b = disp[id];
     const fade = hiddenDomains.has(dom(id)) || (focusSet ? !(focusSet.has(id) && focusSet.has(p)) : (rel && !(rel.has(id) && rel.has(p))));
-    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}" style="--w:${(nest.rfs[id] * 0.085).toFixed(2)}px" d="M${a.x} ${a.y}C${a.x} ${(a.y + b.y) / 2} ${b.x} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
+    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}" style="--w:${(nest.rfs[id] * 0.085).toFixed(2)}px" d="${treePath(a, b, nest.bus[p], nest.rfs[id])}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
@@ -2023,18 +2077,29 @@ world.addEventListener('dblclick', e => {
   isolate(kids(id).length ? id : (N[id].parent || id));
 });
 // Fit a concept and everything under it into the part of the map the notes panel leaves free.
-// The sidebar steps aside while notes are open (laptop only). The map is held still on screen while it moves.
+// The sidebar (laptop only): hidden by your choice (kept for next time), or by itself while a concept's notes
+// are open. The map is held still on screen while it moves.
+let sideHidden = false; try { sideHidden = localStorage.getItem('mesh-side') === 'hidden'; } catch (e) {}
+let sideAuto = false, sidePanelWas = null;
 function syncSide() {
-  const app = $('.app'), away = !!panelId && !isPhone();
+  if (!!panelId !== !!sidePanelWas) sideAuto = !!panelId; // opening notes hides it; closing them brings it back
+  sidePanelWas = panelId;
+  const app = $('.app'), away = !isPhone() && (sideHidden || sideAuto);
+  $('#side-pull').hidden = !away;
   if (app.classList.contains('side-away') === away) return;
   const x0 = stage.getBoundingClientRect().left;
-  app.style.transition = 'none'; app.classList.toggle('side-away', away); if (!away) app.classList.remove('side-out');
-  const dx = stage.getBoundingClientRect().left - x0; void app.offsetWidth; app.style.transition = '';
-  $('#side-pull').hidden = !away;
+  app.classList.toggle('side-away', away);
+  const dx = stage.getBoundingClientRect().left - x0;
   if (dx) { view.x -= dx; applyView(); }
 }
-$('#side-pull').onclick = e => { e.stopPropagation(); $('.app').classList.toggle('side-out'); };
-document.addEventListener('pointerdown', e => { const app = $('.app'); if (app.classList.contains('side-out') && !e.target.closest('.side, #side-pull')) app.classList.remove('side-out'); });
+function setSide(show) {
+  sideHidden = !show; sideAuto = false;
+  try { localStorage.setItem('mesh-side', show ? 'shown' : 'hidden'); } catch (e) {}
+  syncSide();
+}
+$('#side-pull').onclick = () => setSide(true);
+$('#side-btn').onclick = () => setSide(false);
+syncSide();
 // Make a concept the main card: its notes in the panel, its branch framed on the map.
 function openMain(id) {
   if (!N[id]) return;
