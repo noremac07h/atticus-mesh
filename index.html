@@ -1,9 +1,12 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Study Mesh">
+<meta name="theme-color" content="#e9eef1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f151b" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="mesh-icon-180.png?v=2"><link rel="icon" type="image/png" href="mesh-icon-192.png?v=2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="shim.js"></script>
+<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </head><body>
 <title>Study Mesh</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -2173,7 +2176,7 @@ $('#sessions').addEventListener('click', async e => {
 });
 function renderStats() {
   const n = Object.keys(SESSIONS).length;
-  $('#stats').innerHTML = ORDER.length ? `<b>${ORDER.length}</b> concepts · <b>${LINKS.length}</b> connections · <b>${n}</b> session${n === 1 ? '' : 's'}${mode === 'mine' ? '<br>Saved privately to your Claude account' : mode === 'demo' ? '<br>Demo: not saved' : ''}` : (mode === 'mine' ? 'Saved privately to your Claude account' : '');
+  $('#stats').innerHTML = ORDER.length ? `<b>${ORDER.length}</b> concepts · <b>${LINKS.length}</b> connections · <b>${n}</b> session${n === 1 ? '' : 's'}${mode === 'mine' ? '<br>Saved privately to your account' : mode === 'demo' ? '<br>Demo: not saved' : ''}` : (mode === 'mine' ? 'Saved privately to your account' : '');
   $('#foot-actions').innerHTML = mode === 'mine' ? `<button class="btn" id="demo-btn">Explore the demo</button>${ORDER.length && downloads ? '<button class="btn" id="backup-btn">Download a backup</button>' : ''}${ORDER.length > 1 ? '<button class="btn" id="dupes-btn">Find duplicates</button>' : ''}` : '';
 }
 $('#foot-actions').addEventListener('click', async e => {
@@ -2553,7 +2556,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '-') $('#z-out').click();
 });
 const MAX_CHARS = 60000;
-const NOTE = 'The first time, Claude asks you to allow this page. It runs on your own Claude account. Long sessions take a minute or two.';
+const NOTE = 'Claude runs through Atticus on your Mac, on your Claude Pro plan. Long sessions take a minute or two.';
 function stepInput() {
   const canAI = !!sample && mode === 'mine';
   box.innerHTML = `<h2 id="m-title">Add a study transcript</h2>
@@ -2670,7 +2673,9 @@ Rules:
 Reply with only this JSON (an empty list if nothing is wrong): {"flags": [{"ref": "r1", "title": "3 to 5 words", "wrong": "", "fixed": "", "why": "", "point": "", "pointFixed": "", "sources": [{"label": "", "query": ""}]}]}`;
 }
 const ERRCOPY = {
-  not_granted: 'This page isn’t allowed to use Claude. Allow it in the artifact’s permissions, then try again.',
+  atticus_off: 'Atticus isn’t running on your Mac (or the Mac is asleep). Claude features run through Atticus: open it, then try again. Your work is still here.',
+  too_slow: 'Claude took too long. Your work is still here; try again, or split it into smaller parts.',
+  not_granted: 'Claude isn’t available right now. Check Atticus is running on your Mac, then try again.',
   sampling_disabled: 'Claude isn’t available for your account right now.',
   rate_limited: 'You’ve reached your Claude usage limit for now. Your transcript is still here; try again later.',
   session_expired: 'Your Claude sign-in expired. Sign in again, then try again.',
@@ -2796,7 +2801,7 @@ async function slidesRead() {
   const r = slideRun; if (!r) return;
   const nm = $('#sl-name'); if (nm && nm.value.trim()) r.name = nm.value.trim().slice(0, 80);
   const steps = ['Opened ' + r.file, 'Reading the slides with Claude', 'Drafting cards', 'Attaching the pictures'];
-  slidesShell('Reading the slides…', steps, 1, 'Waiting for Claude… If a permission prompt appears, allow it.');
+  slidesShell('Reading the slides…', steps, 1, 'Waiting for Claude (through Atticus on your Mac)…');
   ctl = new AbortController();
   try {
     const lim = await (sample.limits ? sample.limits() : Promise.resolve(null)).catch(() => null), maxImg = lim && lim.images ? Math.max(1, Math.min(lim.images.maxCount || 6, 8)) : 0;
@@ -2898,7 +2903,7 @@ async function stepProcessing(transcript, reorg = null) {
   const steps = reorg ? [`Reading everything inside ${reorg.label}`, 'Choosing the new groups', 'Placing every concept', 'Checking nothing was left out']
     : [`Found the ${mp.sent} of your ${ORDER.length} concepts this touches`, 'Organizing what you said', 'Writing it into sections', 'Fact-checking your statements'];
   box.innerHTML = `<h2 id="m-title">Organizing…</h2><ul class="steps">${steps.map(s => `<li><span class="s-ico"></span>${s}</li>`).join('')}</ul>
-    <p class="progress-note" id="pnote">Waiting for Claude… If a permission prompt appears, allow it.</p>
+    <p class="progress-note" id="pnote">Waiting for Claude (through Atticus on your Mac)…</p>
     <div class="m-foot"><button class="btn" data-m="stop">Stop</button></div>`;
   const lis = box.querySelectorAll('.steps li');
   let at = -1;

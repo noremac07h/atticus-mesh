@@ -9,9 +9,12 @@
    and "palace/..." (the user is implied by the login; RLS keeps rows private).
 
    AI (sample.json) runs through Atticus on the Mac, on the Claude Pro plan:
-   a request is written to "meshai/<id>", Atticus answers in the same doc.
-   Not every feature has to have it: when Atticus doesn't answer, the call
-   fails with code "unavailable" and the page says so. */
+   a request is written to "meshai/<id>", Atticus answers in the same doc,
+   and the answer arrives over the live channel (with a slow check as a
+   backstop). If Atticus's heartbeat (relay/mac) is stale, the call fails
+   at once with code "unavailable" instead of waiting.
+   While the page is open it renews "relay/mesh" {until} every minute, so
+   Atticus checks for requests every 2 s then and rarely otherwise. */
 (function () {
   const URL_ = "https://xrasggsdzoqgcwfgscit.supabase.co";
   const KEY = "sb_publishable_Gtf86roiVHDBGRvqp2xsrg_FtwlFCEI";
@@ -55,6 +58,7 @@
       const session = (r.data && r.data.session) || await askToSignIn();
       uid = session.user.id;
       startLive();
+      startPresence();
       return uid;
     })();
     return ready;
@@ -132,11 +136,24 @@
     sb.channel("mesh-" + uid)
       .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "user_id=eq." + uid }, p => {
         const path = (p.new && p.new.path) || (p.old && p.old.path);
-        if (!path || !/^(mesh|palace)\//.test(path)) return;
+        if (!path || !/^(mesh|palace|meshai)\//.test(path)) return;
         if (p.eventType === "DELETE") cache.delete(path);
         else cache.set(path, { data: p.new.data, version: p.new.version || 1 });
         changed(path);
       }).subscribe();
+  }
+
+  /* Tell Atticus the page is open (only while it's on screen). */
+  let presenceTimer = null;
+  function startPresence() {
+    const ping = () => {
+      if (document.visibilityState !== "visible") return;
+      const until = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+      write("relay/mesh", () => ({ until })).catch(() => {});
+    };
+    ping();
+    if (!presenceTimer) presenceTimer = setInterval(ping, 60 * 1000);
+    document.addEventListener("visibilitychange", ping);
   }
 
   function docRef(rawPath) {
@@ -239,6 +256,13 @@
     async limits() { return { images: { maxCount: 6 } }; },
     async json(prompt, opts = {}) {
       await connect();
+      // Atticus posts a heartbeat every 30 s while it's running and the Mac is awake.
+      let mac = null;
+      try { mac = await sb.from("docs").select("data").eq("path", "relay/mac").maybeSingle(); } catch {}
+      const hb = mac && mac.data && mac.data.data;
+      if (!hb || hb.asleep === true || !(Date.now() - Date.parse(hb.at) < 90 * 1000)) {
+        throw err("atticus_off", "Atticus isn't running on your Mac (or the Mac is asleep). Claude features run through Atticus; open it and try again.");
+      }
       const id = newId(), path = "meshai/" + id;
       let images = [];
       if (opts.images && opts.images.length) {
@@ -248,20 +272,27 @@
       }
       await write(path, () => ({ status: "pending", prompt: String(prompt), tier: opts.modelTier || "default", images, at: new Date().toISOString() }));
       const started = Date.now();
+      // Wake on the live update for this doc, an abort, or every 5 s to check directly.
+      let wake = null;
+      const poke = () => wake && wake();
+      if (!docWatchers.has(path)) docWatchers.set(path, new Set());
+      docWatchers.get(path).add(poke);
+      if (opts.signal) opts.signal.addEventListener("abort", poke);
       try {
         for (;;) {
           if (opts.signal && opts.signal.aborted) { write(path, () => undefined).catch(() => {}); throw Object.assign(new Error("Stopped"), { name: "AbortError", code: "cancelled" }); }
-          await new Promise(r => setTimeout(r, 1200));
-          await loadDoc(path);
+          const live = await new Promise(r => { wake = () => r(true); setTimeout(() => r(false), 5000); });
+          wake = null;
+          if (!live) await loadDoc(path);
           const v = cache.get(path), d = v && v.data;
           if (d && d.status === "done") { write(path, () => undefined).catch(() => {}); return d.result; }
           if (d && d.status === "error") { write(path, () => undefined).catch(() => {}); throw err(d.code || "unavailable", d.message || "Atticus couldn't do that."); }
           const picked = d && d.status === "working";
           // Nobody picked it up: Atticus isn't running (or the Mac is asleep).
-          if (!picked && Date.now() - started > 25000) { write(path, () => undefined).catch(() => {}); throw err("unavailable", "Atticus isn't answering. Claude features need Atticus running on your Mac."); }
-          if (Date.now() - started > AI_WAIT) { write(path, () => undefined).catch(() => {}); throw err("unavailable", "That took too long. Try again."); }
+          if (!picked && Date.now() - started > 45000) { write(path, () => undefined).catch(() => {}); throw err("atticus_off", "Atticus isn't answering. Claude features need Atticus running on your Mac."); }
+          if (Date.now() - started > AI_WAIT) { write(path, () => undefined).catch(() => {}); throw err("too_slow", "That took too long. Try again."); }
         }
-      } finally { cache.delete(path); }
+      } finally { cache.delete(path); docWatchers.get(path).delete(poke); if (opts.signal) opts.signal.removeEventListener("abort", poke); }
     }
   };
 
