@@ -1129,13 +1129,13 @@ function demoModel() {
 // to read is drawn as dots in the same places; zooming in, the whole generation turns into text at once.
 // Headings that group sub-concepts ("Ulcers by etiology", "Processes") are small tags that keep their place
 // at every zoom; the concepts under them stay the same size as their cousins.
-const NEST = { R0: 420, F0: 40, RATIO: 0.58, READ: 9.5, GAP: 0.85, FACET: 0.72, DOT: 0.5 };
+const NEST = { R0: 420, F0: 40, RATIO: 0.58, READ: 9.5, GAP: 0.85, FACET: 0.84, DOT: 0.5 };
 const lvlFs = l => NEST.F0 * Math.pow(NEST.RATIO, l);
 let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
 // r: half the width of a concept's branch, d: depth, fs: its text size on the map, rfs: the size its generation
 // is read at (a heading tag reads with the concepts beside it), box: [x0, y0, x1, y1] around its whole branch.
-let nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: 1 };
+let nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lab: {}, lines: {}, kids: {}, minFs: 1 };
 // How far the trees are unfolded: generations up to this level are labels, the next one is dots tucked under
 // them, and deeper ones aren't drawn. It follows the zoom (a level opens once its text is readable), so
 // zooming in spreads a level apart to make room for the next, and zooming out folds it back up.
@@ -1163,7 +1163,7 @@ const padW = (d, facet, fs) => facet ? fs * 2 + 4 : (d === 0 ? fs * 0.5 : d === 
 // line ("Interleukin 5" over "(IL-5)"). Returns the lines and the width of the widest.
 function wrapLabel(t, d, facet, fs) {
   const one = textW(t, d, facet, fs), words = t.split(' ');
-  if (d === 0 || words.length < 2 || one <= fs * 8) return { lines: [t], w: one };
+  if (d === 0 || facet || words.length < 2 || one <= fs * 8) return { lines: [t], w: one };
   let best = null;
   for (let i = 1; i < words.length; i++) {
     const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), w = Math.max(textW(a, d, facet, fs), textW(b, d, facet, fs));
@@ -1179,9 +1179,10 @@ function wrapLabel(t, d, facet, fs) {
 // makes the whole thing narrower. Lines run down, across and down again (like a family tree), and the outline
 // includes them, so nothing is ever drawn over a line.
 function treeLayout(r, kidsOf, pos) {
-  // Levels deeper than the unfolded ones are all drawn as dots of one size (the next level's), branch shape
-  // and all, so you can see how much is under a concept before zooming in.
-  const F = l => fullMode ? lvlFs(l) : lvlFs(Math.min(l, unfoldD + 1));
+  // Levels deeper than the unfolded ones are drawn as dots, branch shape and all, so you can see how much is
+  // under a concept before zooming in. Each level's dots (and the space between them) have one size that never
+  // changes with the zoom: only a level turning into text makes room.
+  const F = l => lvlFs(l);
   const inChain = new Set(chain);
   const I = {};
   const seg = (t, b, l, r) => ({ t, b, l, r });
@@ -1193,9 +1194,9 @@ function treeLayout(r, kidsOf, pos) {
     const dot = !fullMode && d > 0 && !open.has(id) && !(pOpen && lvl <= unfoldD);
     const isOpen = !dot && (fullMode || d === 0 || facet || inChain.has(id) || open.has(id));
     const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), kl = facet ? lvl : lvl + 1;
-    if (dot) { const ds = fs * NEST.DOT; I[id] = { lvl, kl, d, facet, fs, ks, lw: ds, lh: ds, lines: [N[id].label], low: 0, dot }; ks.forEach(k => measure(k, kl, d + 1, false)); return; }
+    if (dot) { const ds = Math.max(fs * NEST.DOT, 2.4); I[id] = { lvl, kl, d, facet, fs, ks, lw: ds, lh: ds, lines: [N[id].label], low: 0, dot }; ks.forEach(k => measure(k, kl, d + 1, false)); return; }
     const W = wrapLabel(N[id].label, d, facet, fs), lw = W.w + padW(d, facet, fs);
-    const lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * ((d === 1 ? 0.9 : 0.76) + 1.2 * W.lines.length);
+    const lh = d === 0 ? fs * 1.45 : facet ? fs * 2.4 : fs * ((d === 1 ? 0.9 : 0.76) + 1.2 * W.lines.length);
     I[id] = { lvl, kl, d, facet, fs, ks, lw, lh, lines: W.lines, low: 0 };
     ks.forEach(k => measure(k, kl, d + 1, isOpen));
   })(r, 0, 0, true);
@@ -1207,7 +1208,7 @@ function treeLayout(r, kidsOf, pos) {
     return out;
   };
   function pack(n) {
-    const gap = F(n.kl) * NEST.GAP, off = []; let acc = [];
+    const gap = F(n.kl) * NEST.GAP * (n.ks.some(k => I[k].facet) ? 1.8 : 1), off = []; let acc = [];
     n.ks.forEach((k, i) => {
       const c = outline(k);
       if (!i) { off.push(0); acc = c.slice(); return; }
@@ -1225,7 +1226,7 @@ function treeLayout(r, kidsOf, pos) {
     n.own = seg(-n.lh / 2, n.lh / 2, -n.lw / 2, n.lw / 2);
     if (!n.ks.length) return;
     n.ks.forEach(shape);
-    const allFacets = n.ks.every(k => I[k].facet), drop = F(n.kl) * (n.facet || allFacets ? 1.1 : 1.9);
+    const allFacets = n.ks.every(k => I[k].facet), drop = F(n.kl) * (n.facet ? 1.5 : allFacets ? 1.4 : 1.9);
     const kh = Math.max(...n.ks.map(k => I[k].lh));
     n.ky = n.lh / 2 + drop + kh / 2; n.drop = drop; n.step = kh + F(n.kl) * 1.9;
     // Greedily drop the busiest sub-concepts' rows a step at a time while it narrows this branch.
@@ -1250,7 +1251,7 @@ function treeLayout(r, kidsOf, pos) {
   })(r);
   (function place(id, x, y) {
     const n = I[id];
-    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = F(n.lvl); nest.lines[id] = n.lines; nest.v[id] = n.dot ? 1 : 2;
+    pos[id] = { x, y }; nest.lab[id] = [n.lw, n.lh]; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = F(n.lvl); nest.lines[id] = n.lines; nest.v[id] = n.dot ? 1 : 2;
     const box = [x - n.lw / 2, y - n.lh / 2, x + n.lw / 2, y + n.lh / 2];
     if (n.ks.length) {
       const dy = n.low * n.step;
@@ -1322,7 +1323,7 @@ function layout() {
 }
 let fullSizes = { key: null };
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lab: {}, lines: {}, kids: {}, minFs: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.24, SG = R0 * 0.3;
   // Boxes and each tree's place in them are sized for the tree fully open, so they never move or resize as
@@ -1330,7 +1331,7 @@ function layoutParts(rs, aspect) {
   const fkey = layoutCache && layoutCache.fullKey, skey = ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + '~' + N[id].label + (collapsed.has(id) ? '-' : '')).join('|');
   let size = fullSizes.key === skey ? fullSizes.size : null;
   if (!size) {
-    const keepNest = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: Infinity };
+    const keepNest = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lab: {}, lines: {}, kids: {}, minFs: Infinity };
     fullMode = true; size = {}; rs.forEach(r => { size[r] = treeLayout(r, kidsOf, {}); }); fullMode = false;
     nest = keepNest; fullSizes = { key: skey, size };
   }
@@ -1926,7 +1927,7 @@ function nestPaint() {
     const fs = nest.fs[id]; if (fs == null) continue;
     const el = els[id], v = nest.d[id] === 0 ? 2 : (nest.v[id] || 1);
     if (v !== nestVis[id]) { nestVis[id] = v; changed = true; el.classList.toggle('nd', v === 1); el.classList.toggle('nh', false); }
-    if (nestFs[id] !== fs) { nestFs[id] = fs; el.style.setProperty('--fs', fs + 'px'); el.style.setProperty('--ds', (fs * NEST.DOT).toFixed(2) + 'px'); }
+    if (nestFs[id] !== fs) { nestFs[id] = fs; el.style.setProperty('--fs', fs + 'px'); el.style.setProperty('--ds', Math.max(fs * NEST.DOT, 2.4).toFixed(2) + 'px'); }
     const small = fs * k < 11; if (nestNoCard[id] !== small) { nestNoCard[id] = small; el.classList.toggle('nofc', small); }
   }
   return changed;
@@ -1945,7 +1946,10 @@ function pickChain(D, wx, wy) {
   const below = id => (nest.kids[id] || []).flatMap(k => N[k].facet ? below(k) : [k]).filter(k => nest.box[k]);
   for (let l = 1; l < D; l++) {
     const cs = below(cur); if (!cs.length) break;
-    let pick = cs.find(c => chain.includes(c) && within(c)) || cs.find(within);
+    // The concept whose label is under the pointer; else the smallest branch the pointer is over.
+    const P = layoutCache && layoutCache.pos, onLabel = c => { const q = P && P[c], L = nest.lab[c]; return q && L && Math.abs(wx - q.x) <= L[0] / 2 + 6 && Math.abs(wy - q.y) <= L[1] / 2 + 6; };
+    const area = c => { const b = nest.box[c]; return (b[2] - b[0]) * (b[3] - b[1]); };
+    let pick = cs.find(onLabel) || cs.filter(within).sort((a, b) => area(a) - area(b))[0];
     if (!pick) { // between branches: the nearest one, as long as the pointer is below their row
       if (wy < Math.min(...cs.map(c => nest.box[c][1]))) break;
       pick = cs.reduce((a, c) => { const m = b => Math.abs((nest.box[b][0] + nest.box[b][2]) / 2 - wx); return m(c) < m(a) ? c : a; });
