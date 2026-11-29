@@ -22,7 +22,9 @@ has one size per generation, and zooming or panning never makes anything
 appear, disappear or move. Long labels wrap to two lines; branches are packed
 by their outlines (a busy one can drop a row to spread out under its
 siblings); lines are smooth curves that never cross another branch. The −
-button by a concept folds its branch.
+button by a concept folds its branch. Zoomed out, each subject's name and
+concept count sit big and readable over its box, like place names on a map,
+and fade away once you're close enough to read the tree itself.
 
 Clicking a subject's box opens that tree on its own; clicking a concept on the
 big map opens its tree with that concept's notes. "All subjects" (or Esc) goes

@@ -573,6 +573,13 @@ html.palace-open, html.palace-open body { overflow: hidden; }
 .treebox { position: absolute; box-sizing: border-box; border-radius: 30px; background: color-mix(in srgb, var(--panel) 78%, transparent); border: 2px solid color-mix(in srgb, var(--dc) 30%, transparent); pointer-events: auto; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 .treebox:hover { border-color: var(--dc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--dc) 15%, transparent); }
 
+#tbtitles { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; }
+.tb-title { position: absolute; display: grid; place-items: center; opacity: 1; transition: opacity .25s, visibility .25s; }
+.tb-title span { max-width: 88%; text-align: center; text-wrap: balance; font-family: var(--f-display); font-weight: 650; line-height: 1.1; color: var(--dc);
+  font-size: min(calc(26px * var(--kinv, 1)), var(--fmax, 80px)); background: var(--panel); border-radius: .3em; padding: .2em .45em .25em; box-shadow: 0 0 0 .06em color-mix(in srgb, var(--dc) 35%, transparent); }
+.tb-title small { display: block; font: 500 .42em var(--f-mono); color: var(--ink-3); margin-top: .2em; letter-spacing: .04em; }
+#stage.tb-off .tb-title { visibility: hidden; opacity: 0; }
+
 /* ---------- Overview: every subject as a card ---------- */
 .overview { position: absolute; inset: 0; overflow-y: auto; z-index: 3; padding: 84px 28px 80px; box-sizing: border-box; }
 .ov-inner { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 22px; align-items: start; }
@@ -1460,6 +1467,14 @@ function renderSections() {
   const el = $('#secs');
   el.innerHTML = lastSections.map(s => `<div class="section dom-${slug(s.name)}${hiddenDomains.has(s.name) ? ' off' : ''}${focusSet ? ' out' : ''}" data-name="${esc(s.name)}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span class="sec-label">${esc(s.name)}</span></div>`
     + (treeView ? '' : (s.trees || []).map(t => `<div class="treebox dom-${slug(s.name)}" data-tree="${t.r}" title="Open ${esc(N[t.r] ? N[t.r].label : '')} on its own" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px"></div>`).join(''))).join('');
+  // Zoomed out, each subject's name sits big and readable over its box (like a place name on a map), and
+  // fades away as you zoom in close enough to read the tree itself. It always fits inside its box.
+  let tl = $('#tbtitles'); if (!tl) { tl = document.createElement('div'); tl.id = 'tbtitles'; world.appendChild(tl); }
+  tl.innerHTML = treeView ? '' : lastSections.flatMap(s => (s.trees || []).map(t => {
+    const lab = N[t.r] ? N[t.r].label : '', n = subtree(t.r).size - 1;
+    const fmax = Math.min(t.w * 0.88 / (Math.max(...lab.split(' ').map(w => w.length), lab.length / 2) * 0.62 + 1), t.h * 0.26);
+    return `<div class="tb-title dom-${slug(s.name)}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--fmax:${fmax.toFixed(0)}px"><span>${esc(lab)}<small>${n} concept${n === 1 ? '' : 's'}</small></span></div>`;
+  })).join('');
 }
 
 /* ================= View state & map rendering ================= */
@@ -2080,6 +2095,9 @@ function lockTree(r) {
 function applyView() {
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   stage.style.setProperty('--kinv', (1 / view.k).toFixed(5));
+  // The subject titles over the boxes: fully shown while the first level of the trees is too small to read.
+  // Shown (fully) while the trees' first level is too small to read; it fades out as you zoom past that point.
+  stage.classList.toggle('tb-off', lvlFs(1) * view.k / NEST.READ >= 1.1);
   stage.dataset.lod = 'nest';
   if (ORDER.length && nestPaint()) drawEdges();
   $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : (treeView && N[treeView] ? N[treeView].label : '');
