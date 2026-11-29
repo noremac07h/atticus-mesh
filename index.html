@@ -242,7 +242,8 @@ a { color: var(--l-treats); }
 .stage[data-lod="nest"] .xe.on { stroke-width: calc(2.6 * var(--u)); }
 .stage[data-lod="nest"] .xl { font-size: calc(11.5px * var(--kinv, 1)); stroke-width: calc(5px * var(--kinv, 1)); }
 .stage[data-lod="nest"] .section { border-radius: calc(28px * var(--kinv, 1)); border-width: calc(1px * var(--kinv, 1)); }
-.stage[data-lod="nest"] .sec-label { font-size: calc(12px * var(--kinv, 1)); left: calc(24px * var(--kinv, 1)); top: calc(18px * var(--kinv, 1)); max-width: calc(100% - 48px * var(--kinv, 1)); }
+/* Box titles are part of the map: the same size in every box, growing and shrinking with the box itself. */
+.stage[data-lod="nest"] .sec-label { font-size: 84px; letter-spacing: .1em; left: 92px; top: 70px; max-width: calc(100% - 184px); }
 
 /* Cards */
 .mcard, .scard, .fcard { box-sizing: border-box; white-space: normal; text-align: left; cursor: default; background: var(--panel); font-weight: 400; }
@@ -1088,26 +1089,42 @@ function demoModel() {
   return { C, L, F, S };
 }
 
-/* ================= Layout: nested zoom ================= */
-// Every concept owns a circle on the map. Its sub-concepts sit in a fan inside that circle, each owning a
-// smaller circle of its own, and so on down. Zooming in on a concept therefore brings its sub-concepts into
-// view around it, readable, with their own sub-concepts showing as dots that open up as you keep zooming.
-// Nothing ever has to be scrolled sideways to: a concept's whole branch stays inside its own circle.
-const NEST = { R0: 420, RING: 0.62, KID: 0.36, LABEL: 34, DOT: 3, WIDE: 1.4 };
+/* ================= Layout: top-down trees that open up as you zoom ================= */
+// Each subject is a family tree: the concept at the top, its sub-concepts in a row underneath, theirs
+// underneath those, and so on. Every concept owns a strip of its parent's width, and each level is drawn
+// smaller than the one above, so siblings sit right beside each other and a whole branch stays under its
+// parent instead of spreading sideways. Zoomed out, the deeper levels are dots; zooming into a concept
+// gives its strip room on screen and its sub-concepts' labels appear.
+const NEST = { R0: 420, DROP: 0.34, ONE: 0.62, LABEL: 40, DOT: 3 };
 let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
-let nest = { r: {}, d: {}, kids: {}, minR: 1 };
-function nestTree(r, R, cx, cy, pos, kidsOf) {
-  (function place(id, x, y, R, d, ang) {
-    pos[id] = { x: cx + (x - cx) * NEST.WIDE, y }; nest.r[id] = R; nest.d[id] = d; // labels are wide, so the whole tree is stretched sideways
-    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length; if (!n) return;
-    const rho = R * NEST.RING;
-    // The root spreads its branches all the way round; deeper concepts fan out away from their parent.
-    const step = d === 0 ? 2 * Math.PI / n : Math.min(1.5, 2 * Math.PI / (n + 1));
-    const kr = n === 1 ? R * NEST.KID : Math.min(R * NEST.KID, rho * Math.sin(step / 2) * 0.94);
-    const base = d === 0 ? -Math.PI / 2 + (n % 2 ? 0 : step / 2) : ang - step * (n - 1) / 2;
-    ks.forEach((k, i) => { const a = base + i * step; place(k, x + rho * Math.cos(a), y + rho * Math.sin(a), kr, d + 1, a); });
-  })(r, cx, cy, R, 0, Math.PI / 2);
+// r: half the width of a concept's strip (its size, for zoom), d: depth, box: [x0, y0, x1, y1] around its whole branch.
+let nest = { r: {}, d: {}, box: {}, kids: {}, minR: 1 };
+function nestTree(r, W, x0, y0, pos, kidsOf, count) {
+  (function place(id, cx, y, w, d) {
+    pos[id] = { x: cx, y }; nest.r[id] = w / 2; nest.d[id] = d;
+    const box = [cx - w / 2, y - w * 0.12, cx + w / 2, y + w * 0.12];
+    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length;
+    if (n) {
+      // Sub-concepts share the parent's width, a little more to those with bigger branches of their own.
+      const wt = ks.map(k => Math.pow(count(k), 0.35)), tot = wt.reduce((a, b) => a + b, 0);
+      const span = n === 1 ? w * NEST.ONE : w;
+      let c = cx - span / 2; const ky = y + w * NEST.DROP;
+      ks.forEach((k, i) => {
+        const kw = span * wt[i] / tot; place(k, c + kw / 2, ky, kw, d + 1); c += kw;
+        const b = nest.box[k]; box[1] = Math.min(box[1], b[1]); box[3] = Math.max(box[3], b[3]);
+      });
+    }
+    nest.box[id] = box;
+  })(r, x0 + W / 2, y0 + W * 0.12, W, 0);
+}
+function treeSize(r, W, kidsOf, count) { // how tall a subject's tree is for a given width, without placing it
+  const h = (id, w) => {
+    const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), n = ks.length; if (!n) return w * 0.12;
+    const wt = ks.map(k => Math.pow(count(k), 0.35)), tot = wt.reduce((a, b) => a + b, 0), span = n === 1 ? w * NEST.ONE : w;
+    return Math.max(w * 0.12, w * NEST.DROP + Math.max(...ks.map((k, i) => h(k, span * wt[i] / tot))));
+  };
+  return W * 0.12 + h(r, W);
 }
 // Pack boxes like puzzle pieces: each one goes in the lowest spot where it fits (skyline packing),
 // so trees sit side by side and stacked, with little empty space.
@@ -1165,18 +1182,19 @@ function layout() {
   return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, kids: {}, minR: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, box: {}, kids: {}, minR: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const size = {}; const count = id => size[id] ?? (size[id] = (kidsOf[id] || []).reduce((t, k) => t + count(k), 1));
-  // Bigger subjects get a bigger circle, so their deepest concepts don't end up tiny.
-  const rootR = r => NEST.R0 * Math.min(1.7, Math.max(0.7, Math.sqrt(count(r)) / 5));
-  const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.42, GAP = R0 * 0.16, SG = R0 * 0.3;
+  // Bigger subjects get a wider tree, so their deepest concepts don't end up tiny.
+  const treeW = r => 2 * NEST.R0 * Math.min(1.9, Math.max(0.85, Math.sqrt(count(r)) / 5));
+  const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.2, SG = R0 * 0.3;
+  const tH = {}; rs.forEach(r => { tH[r] = treeSize(r, treeW(r), kidsOf, count); });
   const secMap = {}; rs.forEach(r => (secMap[dom(r)] ||= []).push(r));
   const secs = Object.keys(secMap).sort().map(name => {
     const trees = secMap[name];
-    const at = bestPack(trees.map(r => ({ id: r, w: 2 * rootR(r) * NEST.WIDE, h: 2 * rootR(r) })), GAP, GAP, 1.6);
-    const w = Math.max(...trees.map(r => at[r].x + 2 * rootR(r) * NEST.WIDE)) + PAD * 2;
-    const h = Math.max(...trees.map(r => at[r].y + 2 * rootR(r))) + HEAD + PAD;
+    const at = bestPack(trees.map(r => ({ id: r, w: treeW(r), h: tH[r] })), GAP, GAP, 1.8);
+    const w = Math.max(...trees.map(r => at[r].x + treeW(r))) + PAD * 2;
+    const h = Math.max(...trees.map(r => at[r].y + tH[r])) + HEAD + PAD;
     return { name, trees, at, w, h };
   });
   const lens = secs.find(sc => sc.name === LENS), rest = secs.filter(sc => sc.name !== LENS);
@@ -1188,7 +1206,7 @@ function layoutParts(rs, aspect) {
   secs.forEach(sc => {
     const S = rects[sc.name];
     sections.push({ name: sc.name, x: S.x, y: S.y, w: sc.w, h: sc.h });
-    sc.trees.forEach(r => { const R = rootR(r); nestTree(r, R, S.x + PAD + sc.at[r].x + R * NEST.WIDE, S.y + HEAD + sc.at[r].y + R, pos, kidsOf); });
+    sc.trees.forEach(r => nestTree(r, treeW(r), S.x + PAD + sc.at[r].x, S.y + HEAD + sc.at[r].y, pos, kidsOf, count));
   });
   for (const id in nest.r) nest.minR = Math.min(nest.minR, nest.r[id]);
   nest.kids = kidsOf;
@@ -1703,7 +1721,7 @@ function drawEdges() {
     if (!p || !disp[p] || !disp[id] || !nestVis[id]) continue;
     const a = disp[p], b = disp[id];
     const fade = hiddenDomains.has(dom(id)) || (focusSet ? !(focusSet.has(id) && focusSet.has(p)) : (rel && !(rel.has(id) && rel.has(p))));
-    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}${nestVis[id] === 1 ? ' thin' : ''}" d="M${a.x} ${a.y}L${b.x} ${b.y}"/>`;
+    t += `<path class="te dom-${slug(dom(id))}${fade ? ' fade' : ''}${nestVis[id] === 1 ? ' thin' : ''}" d="M${a.x} ${a.y}C${a.x} ${(a.y + b.y) / 2} ${b.x} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
@@ -1750,7 +1768,7 @@ function nestPaint() {
     const p = disp[w.id]; if (!p) continue;
     const x = view.x + p.x * k, y = view.y + p.y * k;
     w.fs = Math.round(2 * (w.d === 0 ? Math.min(32, Math.max(15, w.s * 0.1)) : Math.min(24, Math.max(11.5, w.s * 0.105)))) / 2;
-    w.mw = Math.max(120, Math.min(360, w.s * 1.9));
+    w.mw = Math.max(64, Math.min(360, w.s * 1.85)); // a label keeps to its own strip, so siblings sit side by side
     if (x < -400 || x > W + 400 || y < -200 || y > H + 200) continue; // off screen: no need to check
     const tw = N[w.id].label.length * w.fs * (w.d === 0 ? 0.6 : 0.55) + w.fs * 2.2, lines = Math.min(3, Math.ceil(tw / w.mw));
     const bw = Math.min(tw, w.mw) / 2 + 3, bh = (lines * w.fs * 1.25 + w.fs * 0.8) / 2 + 2;
@@ -1792,13 +1810,12 @@ function steerTo(mx, my, r) {
   const { w, h } = usableRect(), k = view.k, wx = (mx - view.x) / k, wy = (my - view.y) / k, pos = layout();
   let best = null;
   for (const id in pos) {
-    const R = nest.r[id], p = pos[id]; if (!R || (focusSet && !focusSet.has(id))) continue;
-    const dx = (wx - p.x) / (R * NEST.WIDE), dy = (wy - p.y) / R;
-    if (dx * dx + dy * dy <= 1 && R * k >= Math.min(w, h) * 0.12 && (!best || R < nest.r[best])) best = id;
+    const R = nest.r[id], b = nest.box[id]; if (!R || !b || (focusSet && !focusSet.has(id))) continue;
+    if (wx >= b[0] && wx <= b[2] && wy >= b[1] && wy <= b[3] && R * k >= Math.min(w, h) * 0.12 && (!best || R < nest.r[best])) best = id;
   }
   if (!best) return;
-  const p = pos[best], a = Math.min(0.3, (r - 1) * 0.9);
-  view.x += (w / 2 - (view.x + p.x * k)) * a; view.y += (h / 2 - (view.y + p.y * k)) * a;
+  const b = nest.box[best], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, a = Math.min(0.3, (r - 1) * 0.9);
+  view.x += (w / 2 - (view.x + cx * k)) * a; view.y += (h / 2 - (view.y + cy * k)) * a;
 }
 let viewAnim = 0;
 function tweenView(to) {
@@ -1825,13 +1842,13 @@ function fit(animate = true) {
   relayout(animate);
   if (animate) tweenView(to); else { Object.assign(view, to); applyView(); }
 }
-// The view that shows everything, or with a branch isolated, that branch's whole circle.
+// The view that shows everything, or with a branch isolated, that branch's whole tree.
 function fitTo(target, kMax = 99, quiet = false) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   if (focusSet && focusId && target[focusId] && !quiet) {
-    const p = target[focusId], r = nest.r[focusId] || 100; x0 = p.x - r * NEST.WIDE; x1 = p.x + r * NEST.WIDE; y0 = p.y - r; y1 = p.y + r;
+    const p = target[focusId], b = nest.box[focusId] || [p.x - 100, p.y - 30, p.x + 100, p.y + 100]; [x0, y0, x1, y1] = b;
   } else {
-    for (const id in target) { const p = target[id], r = nest.r[id] || 0; x0 = Math.min(x0, p.x - r * NEST.WIDE); x1 = Math.max(x1, p.x + r * NEST.WIDE); y0 = Math.min(y0, p.y - r); y1 = Math.max(y1, p.y + r); }
+    for (const id in target) { const b = nest.box[id]; if (!b) continue; x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[2]); y0 = Math.min(y0, b[1]); y1 = Math.max(y1, b[3]); }
     for (const sc of lastSections) { x0 = Math.min(x0, sc.x); x1 = Math.max(x1, sc.x + sc.w); y0 = Math.min(y0, sc.y); y1 = Math.max(y1, sc.y + sc.h); }
   }
   if (!isFinite(x0)) return null;
