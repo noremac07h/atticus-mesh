@@ -643,6 +643,15 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
   .stage.has-sel .hud-br { display: none; }   /* zoom controls would sit on the open card */
 }
 @media (min-width: 821px) { .m-x { display: none; } }
+.inbox-list { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.inbox-list li { position: relative; }
+.inbox-list button[data-inbox] { width: 100%; text-align: left; display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; align-items: start; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 34px 8px 10px; font: inherit; cursor: pointer; }
+.inbox-list button[data-inbox]:hover { border-color: var(--ink-3); }
+.inbox-list .ico { grid-row: span 2; }
+.inbox-list b { font-weight: 600; font-size: 13px; }
+.inbox-list span.sub { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inbox-x { position: absolute; top: 4px; right: 4px; border: 0; background: none; color: var(--ink-3); font-size: 13px; width: 28px; height: 28px; cursor: pointer; border-radius: 6px; }
+.inbox-x:hover { color: var(--bad); background: var(--dbg); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
@@ -685,6 +694,7 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
       <summary class="label" title="Tap a subject to hide or show it on the map">Subjects</summary>
       <div class="chips" id="domains"></div>
     </details>
+    <div id="blk-inbox" hidden></div>
     <div id="review" hidden></div>
     <div id="blk-clean" hidden></div>
     <div id="blk-tidy" hidden></div>
@@ -896,6 +906,7 @@ async function boot() {
   if (!db || !myId) { mode = 'nostore'; storeNote = 'Saving isn’t available right now. Sign in (the same account as your Habit Tracker) to keep your notes.'; renderAll(); return; }
   meshRef = db.doc(`data/users/${myId}/mesh`);
   mode = 'mine';
+  watchInbox();
   loadTimer = setTimeout(() => { if (!allLoaded()) { storeNote = 'Your saved notes are taking a while to load. Check your connection; they’ll appear once it’s back.'; renderAll(); } }, 10000);
   COLS.forEach(name => {
     col(name).onSnapshot(snap => {
@@ -2100,7 +2111,7 @@ async function deleteConcept(id) {
 
 /* ================= Sidebar ================= */
 function renderAll() {
-  renderEmpty(); renderDomains(); renderViews(); renderClean(); renderTidy(); renderOrganize(); renderLensBar(); renderReview(); renderSessions(); renderStats(); renderResults(); renderFocusBar(); renderPanel(); applyView();
+  renderEmpty(); renderInbox(); publishAgenda(); renderDomains(); renderViews(); renderClean(); renderTidy(); renderOrganize(); renderLensBar(); renderReview(); renderSessions(); renderStats(); renderResults(); renderFocusBar(); renderPanel(); applyView();
   $('#demo-banner').hidden = mode !== 'demo';
   $('#leave-demo').textContent = prevMode === 'nostore' ? 'Close the demo' : 'Back to my mesh';
   $('#open-add').disabled = mode === 'demo' || mode === 'loading';
@@ -2561,7 +2572,7 @@ let lastFocus = null, draft = '', proposal = null, ctl = null, lastErr = '';
 try { draft = localStorage.getItem('sm-draft') || ''; } catch (e) {}
 const saveDraft = () => { try { draft ? localStorage.setItem('sm-draft', draft) : localStorage.removeItem('sm-draft'); } catch (e) {} };
 function openModal() { if (mode === 'demo' || mode === 'loading') return; reorgCtx = null; lastFocus = document.activeElement; modal.hidden = false; lastErr = ''; stepInput(); }
-function closeModal() { planCtx = null; if (ctl) ctl.abort(); if (proposal && proposal.slides) dropSlideUploads(proposal.slides.uploaded); slideRun = null; modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+function closeModal() { inboxRun = null; planCtx = null; if (ctl) ctl.abort(); if (proposal && proposal.slides) dropSlideUploads(proposal.slides.uploaded); slideRun = null; modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
 $('#open-add').onclick = openModal;
 $('#open-palace').onclick = () => { if (window.__palaceUI) window.__palaceUI.open(); };
 modal.addEventListener('click', e => { if (e.target === modal && !ctl) closeModal(); });
@@ -2957,6 +2968,9 @@ async function stepProcessing(transcript, reorg = null) {
     if (modal.hidden) return;
     if (e && e.code === 'cancelled') { reorg ? stepReorg() : stepInput(); return; }
     lastErr = ERRCOPY[e && e.code] || 'Something went wrong talking to Claude. Your transcript is still here; try again.';
+    if (!reorg && e && e.code === 'atticus_off' && !inboxRun && mode === 'mine' && transcript.trim()) {
+      try { await saveForLater(transcript); draft = ''; saveDraft(); lastErr = 'Atticus isn’t running, so this was saved under “Waiting to add”. Open it from there on any device once Atticus is on.'; } catch (_) {}
+    }
     reorg ? stepReorg() : stepInput();
   }
 }
@@ -3131,6 +3145,7 @@ function openToday() {
     ${row('🧠', due.length ? `${due.length} card${due.length === 1 ? '' : 's'} due for review` : 'Card reviews: nothing due', due.length ? due.slice(0, 6).map(id => esc(N[id].label)).join(', ') + (due.length > 6 ? ` and ${due.length - 6} more` : '') : 'Quiz yourself on any card and it joins your reviews.', due.length ? '<button class="btn-accept" data-td="review">Start review</button>' : '')}
     ${fresh.length ? row('✨', `New from your recent transcripts`, fresh.map(id => esc(N[id].label)).join(', ') + ' (not quizzed yet)', '<button class="btn" data-td="fresh">Quiz these</button>') : ''}
     ${row('!', flags.length ? `${flags.length} possible mistake${flags.length === 1 ? '' : 's'} to check` : 'Possible mistakes: none waiting', flags.length ? flags.slice(0, 6).map(f => `<button class="td-link" data-td="flag" data-id="${f.node}">${esc(N[f.node].label)}: ${esc(f.title || 'Possible mistake')}</button>`).join('') : 'Anything the fact-check flags in a transcript shows up here.', '')}
+    ${INBOX.length ? row('🎙', `${INBOX.length} waiting to add`, INBOX.slice(0, 4).map(x => esc(inboxTitle(x))).join(', '), '<button class="btn-accept" data-td="inbox">Add</button>') : ''}
     ${gaps.length ? row('📚', 'Next from your study list', gaps.slice(0, 4).map(g => `${esc(g.text)} <span class="muted-note">(${esc(N[g.id].label)})</span>`).join('<br>'), '<button class="btn" data-td="study">Open list</button>') : ''}
     <div class="m-foot"><span class="note">This opens by itself the first time you open Study Mesh each day, when something is due.</span><button class="btn" data-m="cancel">Close</button></div>`;
 }
@@ -3142,6 +3157,7 @@ box.addEventListener('click', e => {
   if (a === 'fresh') startQuiz(recentNew().slice(0, 8), 'New cards');
   if (a === 'flag') { const id = b.dataset.id || (FLAGS.find(f => f.status === 'open' && N[f.node]) || {}).node; closeModal(); if (id) { jump(id); openPanel(id); } }
   if (a === 'study') openStudy();
+  if (a === 'inbox') { closeModal(); openInbox(); }
 });
 
 // ----- Study list -----
@@ -3420,6 +3436,53 @@ function maybeShowToday() {
 const bootAt = Date.now();
 setInterval(() => { renderToday(); maybeShowToday(); }, 2000);
 
+/* ================= Atticus: what's due, and what's waiting to add ================= */
+// What's due, for Atticus (recall reminders, "what's due today?"). Written only when it changes.
+let agendaSig = '', agendaTimer = null;
+function publishAgenda() {
+  clearTimeout(agendaTimer);
+  agendaTimer = setTimeout(() => {
+    if (mode !== 'mine' || !allLoaded() || !window.__palace || !window.__palace.ready() || !window.__palace.agenda) return;
+    const cards = ORDER.filter(id => N[id].quiz && N[id].quiz.due && quizChunks(id).length).map(id => ({ label: N[id].label, due: N[id].quiz.due }));
+    const flags = FLAGS.filter(f => f.status === 'open' && N[f.node]).map(f => ({ concept: N[f.node].label, title: f.title || 'Possible mistake' }));
+    const body = { palace: window.__palace.agenda(), cards, flags };
+    const sig = JSON.stringify(body);
+    if (sig === agendaSig) return;
+    agendaSig = sig;
+    meshRef.collection('atticus').doc('agenda').set({ ...body, at: new Date().toISOString() }).catch(() => { agendaSig = ''; });
+  }, 3000);
+}
+// Waiting to add: explanations Atticus heard, and transcripts saved while Atticus was off.
+// Each is added through the usual Add-transcript review; nothing is saved until approved.
+let INBOX = [], inboxRun = null;
+function watchInbox() {
+  meshRef.collection('inbox').onSnapshot(s => {
+    INBOX = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.text).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    renderInbox(); renderToday();
+  }, () => {});
+}
+const inboxTitle = x => x.title || (x.source === 'atticus' ? 'Explained to Atticus' : 'Saved transcript');
+function renderInbox() {
+  const el = $('#blk-inbox'); if (!el) return;
+  el.hidden = mode !== 'mine' || !INBOX.length; if (el.hidden) return;
+  el.innerHTML = `<p class="label">Waiting to add</p><ul class="inbox-list">${INBOX.map(x => `<li><button data-inbox="${esc(x.id)}"><span class="ico">${x.source === 'atticus' ? '🎙' : '📝'}</span><b>${esc(inboxTitle(x))}</b><span class="sub">${esc(fmtDate(x.at || new Date().toISOString()))} · ${esc(String(x.text).slice(0, 70))}…</span></button><button class="inbox-x" data-inbox-drop="${esc(x.id)}" aria-label="Remove without adding" title="Remove without adding">✕</button></li>`).join('')}</ul>`;
+}
+function openInbox(id) {
+  const x = INBOX.find(i => i.id === id) || INBOX[0]; if (!x) return;
+  if (draft.trim() && draft.trim() !== String(x.text).trim() && !confirm('Replace the transcript you started with this one? Yours will be lost.')) return;
+  draft = String(x.text); saveDraft(); openModal(); inboxRun = x.id;
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-inbox-drop]');
+  if (d) { if (confirm('Remove this without adding it to your mesh?')) meshRef.collection('inbox').doc(d.dataset.inboxDrop).delete().catch(() => {}); return; }
+  const a = e.target.closest('[data-inbox]'); if (a) openInbox(a.dataset.inbox);
+});
+// Atticus is off: keep the transcript where any device can pick it up later.
+async function saveForLater(text) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  await meshRef.collection('inbox').doc(id).set({ text, source: 'page', title: 'Saved transcript', at: new Date().toISOString() });
+}
+
 /* ================= Bridge to the memory palace ================= */
 let palTimer = null;
 window.__studymesh = {
@@ -3432,7 +3495,7 @@ window.__studymesh = {
     palTimer = setTimeout(() => {
       const n = window.__palace ? window.__palace.dueCount() : 0, b = $('#pal-due');
       if (b) { b.hidden = !n; b.textContent = n; }
-      renderToday();
+      renderToday(); publishAgenda();
       if (sel && els[sel]) applyState();
     }, 300);
   },
@@ -3936,7 +3999,7 @@ async function applyProposal(btn) {
       palNote = ` · ${made.scenes.length} palace scene${made.scenes.length === 1 ? '' : 's'} added`;
     } catch (e) { palNote = ' · the palace scenes couldn’t be saved'; }
   }
-  if (!reorgCtx) { draft = ''; saveDraft(); } reorgCtx = null;
+  if (!reorgCtx) { draft = ''; saveDraft(); if (inboxRun) { meshRef.collection('inbox').doc(inboxRun).delete().catch(() => {}); inboxRun = null; } } reorgCtx = null;
   const movedIds = Object.keys(moved).filter(id => !retiring.has(id));
   const target = firstFlagNode || (movedIds.length ? parentNow[movedIds[0]] || movedIds[0] : null) || created.concepts[0] || Object.keys(updated)[0];
   newIds.clear(); created.concepts.forEach(id => newIds.add(id)); Object.keys(updated).forEach(id => newIds.add(id)); movedIds.forEach(id => newIds.add(id));
@@ -6183,6 +6246,8 @@ window.__palace = {
   state,
   palaces: () => palaces(),
   dueCount: () => dueNow().length,
+  // Every recall with a due time, for Atticus's reminders.
+  agenda: () => allUnits().filter(u => u.due).map(u => ({ name: String(u.name || ""), palace: ((palaces().find(p => p.id === u.palaceId) || {}).name) || "", due: u.due, kind: u.kind })),
   scenesFor: cid => state.scenes.filter(s => s.conceptId === cid).sort(byCreated),
   render: () => render(),
   open(sceneId) { if (sceneId && state.scenes.some(s => s.id === sceneId)) go("article", sceneId); else go("home"); },

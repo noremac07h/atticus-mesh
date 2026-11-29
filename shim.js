@@ -201,24 +201,37 @@
   }
   const db = { doc: docRef, collection: collRef };
 
-  /* ---------- Photos: docs "mesh/photos/<id>" holding a data URL ---------- */
+  /* ---------- Photos: docs "mesh/photos/<id>" holding a data URL ----------
+     Each photo is read only when something shows or fetches it (not all at
+     start), and every upload is shrunk first (long side 1800 px, WebP). */
   const PHOTO_PATH = "mesh/photos";
   const photos = {};                 // id -> data URL
-  let photosLoading = null;
+  const photoLoads = {};             // id -> Promise<data URL | null>
   const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
-  function loadPhotos() {
-    if (!photosLoading) photosLoading = connect().then(() => loadCollection(PHOTO_PATH)).then(() => {
-      for (const [path, v] of cache) if (parentOf(path) === PHOTO_PATH && v.data && v.data.url) photos[idOf(path)] = v.data.url;
-      // Images drawn before their data arrived: fill them in.
-      document.querySelectorAll("img[data-photo]").forEach(img => { const u = photos[img.dataset.photo]; if (u) img.src = u; });
-    }).catch(() => {});
-    return photosLoading;
-  }
   const blobId = u => { const m = /\/_blob\/([0-9a-f]{32})/.exec(String(u)); return m ? m[1] : null; };
-  /* <img src> for a photo id (sync; filled in once photos load). */
-  window.__photoSrc = id => photos[id] || (loadPhotos(), BLANK);
-  /* fetch() of an old "/_blob/<id>" URL: the photo's data URL instead. */
+  function photoData(id) {
+    if (photos[id]) return Promise.resolve(photos[id]);
+    if (!photoLoads[id]) photoLoads[id] = connect().then(() => loadDoc(PHOTO_PATH + "/" + id)).then(() => {
+      const v = cache.get(PHOTO_PATH + "/" + id), url = v && v.data && v.data.url;
+      if (url) {
+        photos[id] = url;
+        document.querySelectorAll(`img[data-photo="${id}"]`).forEach(img => { img.src = url; });
+      }
+      return url || null;
+    }).catch(() => { delete photoLoads[id]; return null; });
+    return photoLoads[id];
+  }
+  /* <img src> for a photo id (sync; filled in once it loads). */
+  window.__photoSrc = id => photos[id] || (photoData(id), BLANK);
   window.__photoURL = u => { const id = blobId(u); return id && photos[id] ? photos[id] : u; };
+  /* fetch() of an old "/_blob/<id>" URL gets the stored photo. */
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const id = blobId(typeof input === "string" ? input : input && input.url);
+    if (!id) return realFetch(input, init);
+    const url = await photoData(id);
+    return url ? realFetch(url) : new Response(null, { status: 404 });
+  };
   new MutationObserver(list => {
     for (const m of list) for (const n of m.addedNodes) {
       if (!(n instanceof Element)) continue;
@@ -227,16 +240,29 @@
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
 
+  async function shrink(blob) {
+    if (!(blob instanceof Blob) || !/^image\//.test(blob.type) || blob.size < 300 * 1024) return blob;
+    try {
+      const bmp = await createImageBitmap(blob);
+      const s = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const out = await new Promise(r => c.toBlob(r, "image/webp", 0.82));
+      return out && out.size < blob.size ? out : blob;
+    } catch { return blob; }
+  }
   const assets = {
-    async upload(blob) {
+    async upload(original) {
       await connect();
+      const blob = await shrink(original);
       const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
       await write(PHOTO_PATH + "/" + id, () => ({ url, type: blob.type || "image/webp", size: blob.size, at: new Date().toISOString() }));
       photos[id] = url;
       return { id, url: "/_blob/" + id };
     },
-    async delete(id) { await connect(); await write(PHOTO_PATH + "/" + id, () => undefined); delete photos[id]; }
+    async delete(id) { await connect(); await write(PHOTO_PATH + "/" + id, () => undefined); delete photos[id]; delete photoLoads[id]; }
   };
 
   /* ---------- Downloads ---------- */
@@ -311,6 +337,5 @@
       }
     }
   };
-  window.__mesh = { sb, connect, loadPhotos };
-  loadPhotos();
+  window.__mesh = { sb, connect, photoData };
 })();
