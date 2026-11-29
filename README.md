@@ -18,9 +18,12 @@ Nothing in the notes is treated as an instruction.
 The map is a top-down family tree per subject, in a box per system. Text has
 one fixed size per generation, and the trees unfold with the zoom: the levels
 you can read are labels, and everything deeper shows as dots (same size, real
-branch shape) so you can see where the detail is. Zooming past a level spreads
-it apart and turns the next level's dots into labels; zooming out folds it
-back. The concept under the pointer stays put while things glide. Long labels
+branch shape) so you can see where the detail is. Every subject's first level
+shows once readable; deeper levels open only in the branch under the pointer
+(zooming into Globulins opens Plasma, not Lymphocytes), and zooming out folds
+it back. The boxes and each tree's place in them are sized for the tree fully
+open, so they never move; the branch being opened holds still and only its
+neighbours slide aside. Long labels
 wrap to two lines; branches are packed by their outlines, and a busy one can
 drop a row to spread out under its siblings. Lines are smooth curves kept
 inside space the layout reserves, so they never cross another branch.

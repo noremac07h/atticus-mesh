@@ -253,7 +253,7 @@ a { color: var(--l-treats); }
 .stage[data-lod="nest"] .te.fade { opacity: .15; }
 .stage[data-lod="nest"] .te.far { opacity: .18; }
 .stage[data-lod="nest"] .node.far { opacity: .2; }
-.section { transition: opacity .3s, left .34s, top .34s, width .34s, height .34s; }
+.section { transition: opacity .3s; }
 .section.far { opacity: .35; }
 /* Every concept looks the same: a plain label with its subject's colour only on the small dot. Generations
    differ by size (and the first one by weight), headings are dashed tags, the subject's own title is underlined. */
@@ -1139,7 +1139,11 @@ let nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lin
 // How far the trees are unfolded: generations up to this level are labels, the next one is dots tucked under
 // them, and deeper ones aren't drawn. It follows the zoom (a level opens once its text is readable), so
 // zooming in spreads a level apart to make room for the next, and zooming out folds it back up.
-let unfoldD = 1, holdUnfold = false;
+let unfoldD = 1, holdUnfold = false, fullMode = false;
+// Only the branch you're zooming into opens past the first level: `chain` is the path of concepts the pointer
+// has drilled into (one per level). Every subject's first level shows when readable; deeper levels open only
+// under the chain, so the rest of the map holds still.
+let chain = [];
 function unfoldFor(k, D = unfoldD) {
   while (D < 14 && lvlFs(D + 1) * k >= NEST.READ * 1.04) D++;
   while (D > 0 && lvlFs(D) * k < NEST.READ * 0.96) D--;
@@ -1177,21 +1181,24 @@ function wrapLabel(t, d, facet, fs) {
 function treeLayout(r, kidsOf, pos) {
   // Levels deeper than the unfolded ones are all drawn as dots of one size (the next level's), branch shape
   // and all, so you can see how much is under a concept before zooming in.
-  const F = l => lvlFs(Math.min(l, unfoldD + 1));
+  const F = l => fullMode ? lvlFs(l) : lvlFs(Math.min(l, unfoldD + 1));
+  const inChain = new Set(chain);
   const I = {};
   const seg = (t, b, l, r) => ({ t, b, l, r });
   const shift = (S, dx, dy) => S.map(q => seg(q.t + dy, q.b + dy, q.l + dx, q.r + dx));
   const open = openPath();
-  (function measure(id, lvl, d) {
+  (function measure(id, lvl, d, pOpen) {
     const facet = d > 0 && !!N[id].facet, fs = facet ? F(lvl) * NEST.FACET : F(lvl);
-    const dot = lvl > unfoldD && !open.has(id); // the next level down: a dot, with nothing under it yet
+    // A label if it's a subject title, on the selected path, or under an open concept and readable at this zoom.
+    const dot = !fullMode && d > 0 && !open.has(id) && !(pOpen && lvl <= unfoldD);
+    const isOpen = !dot && (fullMode || d === 0 || facet || inChain.has(id) || open.has(id));
     const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), kl = facet ? lvl : lvl + 1;
-    if (dot) { const ds = fs * NEST.DOT; I[id] = { lvl, kl, d, facet, fs, ks, lw: ds, lh: ds, lines: [N[id].label], low: 0, dot }; ks.forEach(k => measure(k, kl, d + 1)); return; }
+    if (dot) { const ds = fs * NEST.DOT; I[id] = { lvl, kl, d, facet, fs, ks, lw: ds, lh: ds, lines: [N[id].label], low: 0, dot }; ks.forEach(k => measure(k, kl, d + 1, false)); return; }
     const W = wrapLabel(N[id].label, d, facet, fs), lw = W.w + padW(d, facet, fs);
     const lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * ((d === 1 ? 0.9 : 0.76) + 1.2 * W.lines.length);
     I[id] = { lvl, kl, d, facet, fs, ks, lw, lh, lines: W.lines, low: 0 };
-    ks.forEach(k => measure(k, kl, d + 1));
-  })(r, 0, 0);
+    ks.forEach(k => measure(k, kl, d + 1, isOpen));
+  })(r, 0, 0, true);
   // A sub-concept's outline relative to its own centre, with its own sub-concepts dropped `low` steps.
   const outline = k => {
     const n = I[k]; if (!n.ks.length) return [n.own];
@@ -1226,7 +1233,7 @@ function treeLayout(r, kidsOf, pos) {
     for (let it = 0; it < n.ks.length * 2; it++) {
       let best = null;
       for (const k of n.ks) {
-        const c = I[k]; if (!c.ks.length || c.low >= 2) continue;
+        const c = I[k]; if (!c.ks.length || c.low >= 2 || c.dot || I[c.ks[0]].dot) continue; // dots are small enough already
         c.low++; const Q = pack(n), qw = extent(Q.acc); c.low--;
         if (qw < w * 0.97 && (!best || qw < best.w)) best = { k, P: Q, w: qw };
       }
@@ -1256,7 +1263,7 @@ function treeLayout(r, kidsOf, pos) {
   const B = nest.box[r], dx = -B[0];
   const ids = []; (function walk(id) { ids.push(id); I[id].ks.forEach(walk); })(r);
   ids.forEach(id => { pos[id].x += dx; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1], b[2] + dx, b[3]]; });
-  return { w: B[2] - B[0], h: B[3] - B[1] };
+  return { w: B[2] - B[0], h: B[3] - B[1], rootX: pos[r].x };
 }
 // Pack boxes like puzzle pieces: each one goes in the lowest spot where it fits (skyline packing),
 // so trees sit side by side and stacked, with little empty space.
@@ -1308,17 +1315,27 @@ function layout() {
   const rs = roots();
   if (!rs.length) { lastSections = []; return {}; }
   const aspect = Math.max(0.6, Math.min(2.4, (stage.clientWidth || 1200) / (stage.clientHeight || 800)));
-  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect, unfoldD, [...openPath()].join(',')].join('#');
+  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect, unfoldD, chain.join(','), [...openPath()].join(',')].join('#');
   if (!layoutCache || layoutCache.key !== key) layoutCache = { key, ...layoutParts(rs, aspect) };
   lastSections = layoutCache.sections; nest = layoutCache.nest;
   return layoutCache.pos;
 }
+let fullSizes = { key: null };
 function layoutParts(rs, aspect) {
   const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.24, SG = R0 * 0.3;
-  // Each tree is laid out once at the origin, then moved into its place inside its section.
-  const local = {}, size = {}; rs.forEach(r => { local[r] = {}; size[r] = treeLayout(r, kidsOf, local[r]); });
+  // Boxes and each tree's place in them are sized for the tree fully open, so they never move or resize as
+  // branches open and close; only what's inside a tree shifts.
+  const fkey = layoutCache && layoutCache.fullKey, skey = ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + '~' + N[id].label + (collapsed.has(id) ? '-' : '')).join('|');
+  let size = fullSizes.key === skey ? fullSizes.size : null;
+  if (!size) {
+    const keepNest = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: Infinity };
+    fullMode = true; size = {}; rs.forEach(r => { size[r] = treeLayout(r, kidsOf, {}); }); fullMode = false;
+    nest = keepNest; fullSizes = { key: skey, size };
+  }
+  const local = {}, now = {}; rs.forEach(r => { local[r] = {}; now[r] = treeLayout(r, kidsOf, local[r]); });
+  const prev = layoutCache && layoutCache.pos;
   const secMap = {}; rs.forEach(r => (secMap[dom(r)] ||= []).push(r));
   const secs = Object.keys(secMap).sort().map(name => {
     const trees = secMap[name];
@@ -1340,7 +1357,13 @@ function layoutParts(rs, aspect) {
     const S = rects[sc.name];
     sections.push({ name: sc.name, x: S.x, y: S.y, w: sc.w, h: sc.h });
     sc.trees.forEach(r => {
-      const dx = S.x + PAD + sc.at[r].x, dy = S.y + HEAD + sc.at[r].y;
+      // Keep the deepest opened concept in this tree where it was (else the title where it sits fully open),
+      // without leaving the tree's place in the box.
+      const x0 = S.x + PAD + sc.at[r].x, dy = S.y + HEAD + sc.at[r].y;
+      const anchor = [...chain].reverse().find(c => local[r][c] && prev && prev[c]);
+      let dx = anchor ? prev[anchor].x - local[r][anchor].x : x0 + size[r].rootX - now[r].rootX;
+      const lo = x0 - nest.box[r][0], hi = x0 + size[r].w - nest.box[r][2];
+      dx = hi >= lo ? Math.min(hi, Math.max(lo, dx)) : (lo + hi) / 2;
       for (const id in local[r]) { pos[id] = { x: local[r][id].x + dx, y: local[r][id].y + dy }; const b = nest.box[id]; nest.box[id] = [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]; if (nest.bus[id] != null) nest.bus[id] += dy; }
     });
   });
@@ -1911,18 +1934,31 @@ function nestPaint() {
 // When the zoom crosses into another level, unfold or fold the trees, keeping the concept nearest the
 // pointer (or the middle of the screen) still on screen while everything glides to its new place.
 let zoomPt = null;
-function reflow(D) {
-  const old = layout(), k = view.k, pt = zoomPt || { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
-  const wx = (pt.x - view.x) / k, wy = (pt.y - view.y) / k;
-  let anchor = null, best = Infinity;
-  for (const id in old) { const q = old[id], dd = (q.x - wx) ** 2 + (q.y - wy) ** 2; if (dd < best) { best = dd; anchor = id; } }
-  unfoldD = D;
-  const nu = layout();
-  if (anchor && nu[anchor]) {
-    const dx = nu[anchor].x - old[anchor].x, dy = nu[anchor].y - old[anchor].y;
-    view.x -= dx * k; view.y -= dy * k;
-    for (const id in disp) { disp[id] = { x: disp[id].x + dx, y: disp[id].y + dy }; }
+// Which branch to open: from the subject under the pointer, step down one level at a time into the concept
+// whose branch the pointer is over (staying with the current one while the pointer is still on it).
+function pickChain(D, wx, wy) {
+  if (D < 2) return [];
+  let cur = null;
+  for (const r of roots()) { const b = nest.box[r]; if (b && wx >= b[0] && wx <= b[2] && wy >= b[1] && wy <= b[3]) { cur = r; break; } }
+  if (!cur) return chain.slice();
+  const out = [], within = c => { const b = nest.box[c]; return b && wx >= b[0] - 20 && wx <= b[2] + 20 && wy >= b[1] - 20 && wy <= b[3] + 20; };
+  const below = id => (nest.kids[id] || []).flatMap(k => N[k].facet ? below(k) : [k]).filter(k => nest.box[k]);
+  for (let l = 1; l < D; l++) {
+    const cs = below(cur); if (!cs.length) break;
+    let pick = cs.find(c => chain.includes(c) && within(c)) || cs.find(within);
+    if (!pick) { // between branches: the nearest one, as long as the pointer is below their row
+      if (wy < Math.min(...cs.map(c => nest.box[c][1]))) break;
+      pick = cs.reduce((a, c) => { const m = b => Math.abs((nest.box[b][0] + nest.box[b][2]) / 2 - wx); return m(c) < m(a) ? c : a; });
+    }
+    out.push(pick); cur = pick;
   }
+  return out;
+}
+function reflow(D) {
+  const k = view.k, pt = zoomPt || { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+  const nc = pickChain(D, (pt.x - view.x) / k, (pt.y - view.y) / k);
+  if (D === unfoldD && nc.join() === chain.join()) return;
+  unfoldD = D; chain = nc;
   relayout(true);
 }
 // Locking into one tree: the others fade back. Clicking a subject's title locks it; zooming in until one
@@ -1954,7 +1990,7 @@ function lockTree(r) {
   tweenView({ k, x: pad + (w - 2 * pad - (B[2] - B[0]) * k) / 2 - B[0] * k, y: top + Math.max(0, (h - top - pad - (B[3] - B[1]) * k) / 2) - B[1] * k });
 }
 function applyView() {
-  if (ORDER.length && !holdUnfold) { const D = unfoldFor(view.k); if (D !== unfoldD) reflow(D); }
+  if (ORDER.length && !holdUnfold) { const D = unfoldFor(view.k); if (D !== unfoldD || zoomPt) reflow(D); }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   stage.style.setProperty('--kinv', (1 / view.k).toFixed(5));
   stage.dataset.lod = 'nest';
@@ -1966,8 +2002,7 @@ function zoomAt(mx, my, f) {
   const { lo, hi } = zoomRange();
   const k = Math.min(hi, Math.max(lo, view.k * f)), r = k / view.k;
   view.x = mx - (mx - view.x) * r; view.y = my - (my - view.y) * r; view.k = k; zoomPt = { x: mx, y: my };
-  if (r > 1) steerTo(mx, my, r);
-  applyView();
+  applyView(); zoomPt = null; // zooming keeps the point under the pointer still: nothing else moves the map
 }
 // Zooming in on a concept glides it toward the middle of the screen, so the sub-concepts that open up
 // around it stay in view instead of spilling off the edge you happened to be zooming at.
@@ -2004,7 +2039,7 @@ function usableRect() {
 function fit(animate = true) {
   let to = fitTo(layout());
   if (to) { const D = unfoldFor(to.k); if (D !== unfoldD) { unfoldD = D; to = fitTo(layout()); } holdUnfold = animate; }
-  treeLock = null;
+  treeLock = null; chain = [];
   if (!to) { Object.assign(view, { x: stage.clientWidth / 2, y: 120, k: 1 }); applyView(); return; }
   relayout(animate);
   if (animate) tweenView(to); else { Object.assign(view, to); applyView(); }
