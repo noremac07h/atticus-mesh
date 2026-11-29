@@ -694,6 +694,7 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
   #open-today { display: none; }   /* Today is this page */
   .foot { margin-top: 4px; }
 }
+.pl-done { text-decoration: line-through; color: var(--ink-3); }
 .inbox-list { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .inbox-list li { position: relative; }
 .inbox-list button[data-inbox] { width: 100%; text-align: left; display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; align-items: start; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 34px 8px 10px; font: inherit; cursor: pointer; }
@@ -3204,12 +3205,20 @@ function renderToday() {
   const pn = window.__palace && window.__palace.ready() ? window.__palace.dueCount() : 0, tp = $('#tab-pal'); if (tp) { tp.hidden = !pn; tp.textContent = pn; }
   if (phoneView === 'home') renderHomeToday();
 }
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function planRow(row) {
+  const items = PLAN && PLAN.date === localDay() ? arr(PLAN.items).filter(i => i && i.title) : [];
+  if (!items.length) return '';
+  const done = items.filter(i => i.done).length;
+  const line = i => `<span class="${i.done ? 'pl-done' : ''}">${esc(i.title)} · ${Number(i.minutes) || 0} min${i.depth ? ` · ${esc(i.depth)}` : ''}${i.carried ? ' · carried over' : ''}</span>`;
+  return row('🎯', `Today's exam plan · ${done} of ${items.length} done`, items.map(line).join('<br>') + '<br><span class="muted-note">Tell Atticus what you finished; anything left moves forward by itself.</span>', '');
+}
 function todayRows() {
   const due = quizDue(), pal = window.__palace && window.__palace.ready() ? window.__palace.dueCount() : 0, fresh = recentNew().slice(0, 8);
   const flags = FLAGS.filter(f => f.status === 'open' && N[f.node]), gaps = allGaps();
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const row = (ico, title, body, btn) => `<div class="td-row"><div class="td-ico">${ico}</div><div class="td-body"><b>${title}</b>${body ? `<div class="td-sub">${body}</div>` : ''}</div>${btn || ''}</div>`;
-  return { today, rows: `${row('🏛', pal ? `${pal} palace recall${pal === 1 ? '' : 's'} due` : 'Palace recalls: nothing due', '', pal ? '<button class="btn-accept" data-td="palace">Start recall</button>' : '<button class="btn" data-td="palace-open">Open palace</button>')}
+  return { today, rows: `${planRow(row)}${row('🏛', pal ? `${pal} palace recall${pal === 1 ? '' : 's'} due` : 'Palace recalls: nothing due', '', pal ? '<button class="btn-accept" data-td="palace">Start recall</button>' : '<button class="btn" data-td="palace-open">Open palace</button>')}
     ${row('🧠', due.length ? `${due.length} card${due.length === 1 ? '' : 's'} due for review` : 'Card reviews: nothing due', due.length ? due.slice(0, 6).map(id => esc(N[id].label)).join(', ') + (due.length > 6 ? ` and ${due.length - 6} more` : '') : 'Quiz yourself on any card and it joins your reviews.', due.length ? '<button class="btn-accept" data-td="review">Start review</button>' : '')}
     ${fresh.length ? row('✨', `New from your recent transcripts`, fresh.map(id => esc(N[id].label)).join(', ') + ' (not quizzed yet)', '<button class="btn" data-td="fresh">Quiz these</button>') : ''}
     ${row('!', flags.length ? `${flags.length} possible mistake${flags.length === 1 ? '' : 's'} to check` : 'Possible mistakes: none waiting', flags.length ? flags.slice(0, 6).map(f => `<button class="td-link" data-td="flag" data-id="${f.node}">${esc(N[f.node].label)}: ${esc(f.title || 'Possible mistake')}</button>`).join('') : 'Anything the fact-check flags in a transcript shows up here.', '')}
@@ -3552,7 +3561,9 @@ function publishAgenda() {
 // Each is added through the usual Add-transcript review; nothing is saved until approved.
 let INBOX = [], inboxRun = null;
 const inboxGaps = () => { const x = inboxRun && INBOX.find(i => i.id === inboxRun); return x ? arr(x.gaps).map(g => str(g, 160)).filter(Boolean).slice(0, 8) : []; };
+let PLAN = null;
 function watchInbox() {
+  meshRef.collection('atticus').doc('plan').onSnapshot(d => { PLAN = d.exists ? d.data() : null; renderToday(); }, () => {});
   meshRef.collection('inbox').onSnapshot(s => {
     INBOX = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.text).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
     renderInbox(); renderToday();
