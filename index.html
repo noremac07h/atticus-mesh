@@ -695,6 +695,14 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
   .foot { margin-top: 4px; }
 }
 .pl-done { text-decoration: line-through; color: var(--ink-3); }
+.pl-item { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
+.pl-item input { margin-top: 3px; }
+.td-acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: none; }
+.td-acts .btn { font-size: 12px; padding: 6px 9px; }
+.sl-li { display: flex; align-items: flex-start; gap: 6px; }
+.sl-li label { flex: 1; }
+.sl-drop { border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 12px; padding: 2px 4px; border-radius: 4px; }
+.sl-drop:hover { color: var(--bad); background: var(--dbg); }
 .inbox-list { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .inbox-list li { position: relative; }
 .inbox-list button[data-inbox] { width: 100%; text-align: left; display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; align-items: start; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 34px 8px 10px; font: inherit; cursor: pointer; }
@@ -3163,6 +3171,8 @@ async function quizDone() {
     rows.push({ id, done, parts, due });
   }
   if (ops.length) writeMany(ops).catch(() => toast('Your quiz results couldn’t be saved.'));
+  if (!q.practice && rows.length) logActivity({ kind: 'quiz', names: rows.map(r => N[r.id].label), minutes: Math.max(1, Math.round(q.items.length * 0.75)),
+    missed: Object.entries(q.missed).flatMap(([id, ls]) => ls.map(l => ({ topic: N[id] ? N[id].label : '', point: String(l.text).slice(0, 300) }))).slice(0, 30) });
   if (!q.practice && window.__palace && window.__palace.meshWeak) for (const id of Object.keys(q.missed)) { const ls = q.missed[id].map(l => l.text), sc = palScenesFor(id).map(x => x.id); if (ls.length && sc.length) window.__palace.meshWeak(sc, ls).catch(() => {}); }
   const missedAll = Object.entries(q.missed).flatMap(([id, ls]) => ls.map(l => ({ id, ...l })));
   box.innerHTML = `<h2 id="m-title">🧠 Quiz done</h2>
@@ -3210,16 +3220,16 @@ function planRow(row) {
   const items = PLAN && PLAN.date === localDay() ? arr(PLAN.items).filter(i => i && i.title) : [];
   if (!items.length) return '';
   const done = items.filter(i => i.done).length;
-  const line = i => `<span class="${i.done ? 'pl-done' : ''}">${esc(i.title)} · ${Number(i.minutes) || 0} min${i.depth ? ` · ${esc(i.depth)}` : ''}${i.carried ? ' · carried over' : ''}</span>`;
-  return row('🎯', `Today's exam plan · ${done} of ${items.length} done`, items.map(line).join('<br>') + '<br><span class="muted-note">Tell Atticus what you finished; anything left moves forward by itself.</span>', '');
+  const line = (i, n) => `<label class="pl-item"><input type="checkbox" data-td="plan-tick" data-i="${n}"${i.done ? ' checked' : ''}><span class="${i.done ? 'pl-done' : ''}">${esc(i.title)} · ${Number(i.minutes) || 0} min${i.depth ? ` · ${esc(i.depth)}` : ''}${i.carried ? ' · carried over' : ''}</span></label>`;
+  return row('🎯', `Today's exam plan · ${done} of ${items.length} done`, arr(PLAN.items).map((i, n) => i && i.title ? line(i, n) : '').join('') + '<span class="muted-note">Tick what you finish (or tell Atticus); anything left moves forward by itself.</span>', '');
 }
 function todayRows() {
   const due = quizDue(), pal = window.__palace && window.__palace.ready() ? window.__palace.dueCount() : 0, fresh = recentNew().slice(0, 8);
   const flags = FLAGS.filter(f => f.status === 'open' && N[f.node]), gaps = allGaps();
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const row = (ico, title, body, btn) => `<div class="td-row"><div class="td-ico">${ico}</div><div class="td-body"><b>${title}</b>${body ? `<div class="td-sub">${body}</div>` : ''}</div>${btn || ''}</div>`;
-  return { today, rows: `${planRow(row)}${row('🏛', pal ? `${pal} palace recall${pal === 1 ? '' : 's'} due` : 'Palace recalls: nothing due', '', pal ? '<button class="btn-accept" data-td="palace">Start recall</button>' : '<button class="btn" data-td="palace-open">Open palace</button>')}
-    ${row('🧠', due.length ? `${due.length} card${due.length === 1 ? '' : 's'} due for review` : 'Card reviews: nothing due', due.length ? due.slice(0, 6).map(id => esc(N[id].label)).join(', ') + (due.length > 6 ? ` and ${due.length - 6} more` : '') : 'Quiz yourself on any card and it joins your reviews.', due.length ? '<button class="btn-accept" data-td="review">Start review</button>' : '')}
+  return { today, rows: `${planRow(row)}${row('🏛', pal ? `${pal} palace recall${pal === 1 ? '' : 's'} due` : 'Palace recalls: nothing due', '', pal ? '<span class="td-acts"><button class="btn-accept" data-td="palace">Start recall</button><button class="btn" data-td="pal-later">Later today</button><button class="btn" data-td="pal-tomorrow">Tomorrow</button></span>' : '<button class="btn" data-td="palace-open">Open palace</button>')}
+    ${row('🧠', due.length ? `${due.length} card${due.length === 1 ? '' : 's'} due for review` : 'Card reviews: nothing due', due.length ? due.slice(0, 6).map(id => esc(N[id].label)).join(', ') + (due.length > 6 ? ` and ${due.length - 6} more` : '') : 'Quiz yourself on any card and it joins your reviews.', due.length ? '<span class="td-acts"><button class="btn-accept" data-td="review">Start review</button><button class="btn" data-td="review-tomorrow">Tomorrow</button></span>' : '')}
     ${fresh.length ? row('✨', `New from your recent transcripts`, fresh.map(id => esc(N[id].label)).join(', ') + ' (not quizzed yet)', '<button class="btn" data-td="fresh">Quiz these</button>') : ''}
     ${row('!', flags.length ? `${flags.length} possible mistake${flags.length === 1 ? '' : 's'} to check` : 'Possible mistakes: none waiting', flags.length ? flags.slice(0, 6).map(f => `<button class="td-link" data-td="flag" data-id="${f.node}">${esc(N[f.node].label)}: ${esc(f.title || 'Possible mistake')}</button>`).join('') : 'Anything the fact-check flags in a transcript shows up here.', '')}
     ${INBOX.length ? row('🎙', `${INBOX.length} waiting to add`, INBOX.slice(0, 4).map(x => esc(inboxTitle(x))).join(', '), '<button class="btn-accept" data-td="inbox">Add</button>') : ''}
@@ -3252,6 +3262,19 @@ function onTodayAction(e) {
   if (a === 'flag') { const id = b.dataset.id || (FLAGS.find(f => f.status === 'open' && N[f.node]) || {}).node; closeModal(); if (id) { jump(id); openPanel(id); } }
   if (a === 'study') openStudy();
   if (a === 'inbox') { closeModal(); openInbox(); }
+  if (a === 'pal-later' || a === 'pal-tomorrow') {
+    if (window.__palace && window.__palace.snooze) window.__palace.snooze(a === 'pal-tomorrow' ? 'tomorrow' : 'later').then(() => { toast(a === 'pal-tomorrow' ? 'Recalls moved to tomorrow morning.' : 'Recalls moved 3 hours later.'); renderToday(); if (!modal.hidden) openToday(); });
+  }
+  if (a === 'review-tomorrow') {
+    const ops = quizDue().map(id => { N[id].quiz = { ...N[id].quiz, due: morning(1) }; return ['concepts', id, { quiz: N[id].quiz }, 'update']; });
+    if (ops.length) writeMany(ops).then(() => { toast('Card reviews moved to tomorrow.'); renderToday(); if (!modal.hidden) openToday(); }).catch(() => toast('Couldn’t move them. Try again.'));
+  }
+  if (a === 'plan-tick') {
+    const i = +b.dataset.i; if (!PLAN || !arr(PLAN.items)[i]) return;
+    const items = arr(PLAN.items).map((x, j) => j === i ? { ...x, done: !x.done } : x);
+    PLAN = { ...PLAN, items }; renderToday(); if (!modal.hidden) openToday();
+    meshRef.collection('atticus').doc('plan').set(PLAN).catch(() => toast('Couldn’t save that. Try again.'));
+  }
 }
 
 // ----- Study list -----
@@ -3265,7 +3288,7 @@ function openStudy() {
   box.innerHTML = `<h2 id="m-title">📚 Study list</h2><p class="sub">Everything your cards say you haven’t covered yet (${total}). Tick an item off when you’ve studied it, or it ticks itself off when a later transcript covers it.</p>
     <div class="sl-trim">${trimRun ? `<span class="muted-note">Trimming: ${trimRun.done} of ${trimRun.total} cards…</span>` : total > 60 && sample ? `<button class="btn" data-sl="trim">✂️ Keep only the most useful</button><span class="muted-note">Claude keeps the 2–3 most exam-relevant items per card and drops repeats.</span>` : ''}${trimmed && !trimRun ? `<button class="linkbtn" data-sl="untrim">Bring back the ${trimmed} trimmed items</button>` : ''}</div>
     ${Object.keys(bySub).sort().map(sub => `<div class="sl-sub"><h3 class="sl-h dom-${slug(sub)}"><span class="dot"></span>${esc(sub)}</h3>${bySub[sub].map(id => `<div class="sl-card"><button class="sl-name" data-sl="open" data-id="${id}">${esc(N[id].label)}</button>
-      <ul>${N[id].gaps.map((g, i) => `<li><label><input type="checkbox" data-sl="tick" data-id="${id}" data-i="${i}"><span>${esc(g)}</span></label></li>`).join('')}${studyShowDone ? N[id].gapsDone.map((g, i) => `<li class="done"><label><input type="checkbox" checked data-sl="untick" data-id="${id}" data-i="${i}"><span>${esc(g.text)}</span></label></li>`).join('') : ''}</ul></div>`).join('')}</div>`).join('') || '<p class="muted-note">Nothing on your list right now.</p>'}
+      <ul>${N[id].gaps.map((g, i) => `<li class="sl-li"><label><input type="checkbox" data-sl="tick" data-id="${id}" data-i="${i}"><span>${esc(g)}</span></label><button class="sl-drop" data-sl="drop" data-id="${id}" data-i="${i}" title="Not needed for my exam" aria-label="Not needed for my exam">✕</button></li>`).join('')}${studyShowDone ? N[id].gapsDone.map((g, i) => `<li class="done"><label><input type="checkbox" checked data-sl="untick" data-id="${id}" data-i="${i}"><span>${esc(g.text)}</span></label></li>`).join('') : ''}</ul></div>`).join('')}</div>`).join('') || '<p class="muted-note">Nothing on your list right now.</p>'}
     <div class="m-foot"><span class="note">${doneN ? `<button class="linkbtn" data-sl="toggle">${studyShowDone ? 'Hide' : 'Show'} ${doneN} ticked off</button>` : ''}</span><button class="btn" data-m="cancel">Close</button></div>`;
 }
 box.addEventListener('click', async e => {
@@ -3280,6 +3303,13 @@ box.addEventListener('click', async e => {
     const g = arr(rc.gaps)[+b.dataset.i]; if (!g) return;
     const li = b.closest('li'); if (li) li.classList.add('done');
     await writeDoc('concepts', id, { gaps: arr(rc.gaps).filter((x, i) => i !== +b.dataset.i), gapsDone: [...arr(rc.gapsDone), { text: g, at: new Date().toISOString() }].slice(-40) }, 'update').catch(() => {});
+    setTimeout(openStudy, 250);
+  }
+  if (a === 'drop') {
+    const g = arr(rc.gaps)[+b.dataset.i]; if (!g) return;
+    await writeDoc('concepts', id, { gaps: arr(rc.gaps).filter((x, i) => i !== +b.dataset.i), gapsTrimmed: [...arr(rc.gapsTrimmed), g].slice(-40) }, 'update').catch(() => {});
+    logActivity({ kind: 'drop', names: [N[id].label], point: g });
+    toast('Taken off your list. "Bring back the trimmed items" at the top restores it.');
     setTimeout(openStudy, 250);
   }
   if (a === 'untick') {
@@ -3562,6 +3592,13 @@ function publishAgenda() {
 let INBOX = [], inboxRun = null;
 const inboxGaps = () => { const x = inboxRun && INBOX.find(i => i.id === inboxRun); return x ? arr(x.gaps).map(g => str(g, 160)).filter(Boolean).slice(0, 8) : []; };
 let PLAN = null;
+// What you did here (recalls, quizzes, dropped study items), for Atticus: credit on the exam plan,
+// study report, and missed points into the mistake notebook. Atticus reads and clears these.
+function logActivity(x) {
+  if (mode !== 'mine' || !meshRef) return;
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  meshRef.collection('activity').doc(id).set({ ...x, at: new Date().toISOString() }).catch(() => {});
+}
 function watchInbox() {
   meshRef.collection('atticus').doc('plan').onSnapshot(d => { PLAN = d.exists ? d.data() : null; renderToday(); }, () => {});
   meshRef.collection('inbox').onSnapshot(s => {
@@ -3594,6 +3631,7 @@ async function saveForLater(text) {
 /* ================= Bridge to the memory palace ================= */
 let palTimer = null;
 window.__studymesh = {
+  activity: x => logActivity(x),
   has: id => !!N[id],
   label: id => (N[id] || {}).label || '',
   open: id => { if (N[id]) { if (focusSet) exitIsolate(); jump(id); } },
@@ -5956,6 +5994,9 @@ async function gradeRecall(blank = false) {
     moved = !all;
   }
   palWeakOut(u, lines, blanks);
+  if (window.__studymesh && window.__studymesh.activity) window.__studymesh.activity({ kind: 'recall', names: [String(u.name || '')],
+    palace: ((palaces().find(p => p.id === u.palaceId) || {}).name) || '', ok: !missed.length, minutes: Math.max(2, Math.round(u.scenes.length * 1.5)),
+    missed: [...lines.map(l => ({ topic: String(u.name || ''), point: l.t })), ...[...blanks].map(sid => { const sc = u.scenes.find(x => x.id === sid); return { topic: String(u.name || ''), point: 'Blank on the scene at ' + ((sc && sc.locus) || 'a spot') + (sc && sc.concept ? ' (' + sc.concept + ')' : '') }; })].slice(0, 30) });
   rv.id = null; rv.revealed = false; rv.ticks = new Set(); rv.last = moved ? u.id : null; rv.saidText = ""; rv.saidMsg = ""; rv.saidNotes = null; rv.saidFor = null; stopTimer(); SCROLLER.scrollTo(0, 0);
   await put(coll, id, upd);
 }
@@ -6349,6 +6390,19 @@ ROOT.addEventListener("click", e => {
   if (b.dataset.sm === "concept") { window.__palaceUI.close(); window.__studymesh && window.__studymesh.open(b.dataset.id); }
 }, true);
 window.__palace = {
+  // Today's "Later today" / "Tomorrow": due recalls move, nothing is skipped.
+  async snooze(when) {
+    const t = new Date(), [h, m] = String(day.start || "07:15").split(":").map(Number);
+    const target = when === "tomorrow" ? new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, h || 7, m || 0) : new Date(+t + 3 * 3600e3);
+    const iso = target.toISOString();
+    for (const u of dueNow()) {
+      if (u.kind === "check") continue;
+      const doc = docFor(u); if (!doc) continue;
+      const coll = u.kind === "scene" ? "scenes" : "topics", { id, ...data } = doc;
+      if (u.kind === "retry") { if (data.retry) await put(coll, id, { ...data, retry: { ...data.retry, due: iso } }); }
+      else await put(coll, id, { ...data, due: iso });
+    }
+  },
   ready: () => !!db && allLoaded(),
   state,
   palaces: () => palaces(),
