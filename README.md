@@ -15,18 +15,19 @@ the Habit Tracker, Cookbook and Atticus, behind the same login.
 
 Nothing in the notes is treated as an instruction.
 
-The map opens on an overview: every subject as a card, grouped by system,
-with how many concepts it has, how many need review, and a short outline of
-its first two levels. Clicking a name in the outline opens the tree with that
-concept's notes.
-Clicking a card opens that subject's tree on its own, as a fixed picture:
-every concept is laid out fully open, text has one size per generation, and
-zooming or panning never makes anything appear, disappear or move. Long labels
-wrap to two lines; branches are packed by their outlines (a busy one can drop a
-row to spread out under its siblings); lines are smooth curves that never cross
-another branch. The − button by a concept folds its branch. "All subjects"
-(or Esc) goes back to the overview. Jumping to a concept from search or a link
-opens its subject's tree.
+The map is one big canvas you can pan and zoom freely: a box per system, and
+inside it every subject's tree in its own box, packed together so there are no
+big gaps. Trees are fixed pictures: every concept is laid out fully open, text
+has one size per generation, and zooming or panning never makes anything
+appear, disappear or move. Long labels wrap to two lines; branches are packed
+by their outlines (a busy one can drop a row to spread out under its
+siblings); lines are smooth curves that never cross another branch. The −
+button by a concept folds its branch.
+
+Clicking a subject's box opens that tree on its own; clicking a concept on the
+big map opens its tree with that concept's notes. "All subjects" (or Esc) goes
+back to the big map where you left it. Jumping to a concept from search or a
+link opens its subject's tree.
 
 Clicking a concept on a laptop opens its notes in the right-hand panel, frames
 its branch with its sub-concepts readable, and slides the sidebar away. The
