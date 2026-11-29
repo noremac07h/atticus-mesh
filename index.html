@@ -569,6 +569,22 @@ html.palace-open, html.palace-open body { overflow: hidden; }
 .empty .btn-primary { width: auto; padding: 10px 16px; }
 .empty ol { text-align: left; margin: 4px 0 0; padding-left: 20px; color: var(--ink-2); line-height: 1.6; font-size: 13.5px; }
 
+/* ---------- Overview: every subject as a card ---------- */
+.overview { position: absolute; inset: 0; overflow-y: auto; z-index: 3; padding: 84px 28px 80px; box-sizing: border-box; }
+.ov-inner { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 22px; align-items: start; }
+.ov-sys h2 { font: 600 13px var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dc); margin: 0 0 10px; }
+.ov-cards { display: flex; flex-direction: column; gap: 10px; }
+.ov-card { display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--dc); border-radius: 10px; padding: 14px 16px; color: var(--ink); font: inherit; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.ov-card:hover { border-color: var(--dc); box-shadow: var(--shadow); transform: translateY(-1px); }
+.ov-t { font-family: var(--f-display); font-weight: 650; font-size: 21px; line-height: 1.15; }
+.ov-n { font: 500 12px var(--f-mono); color: var(--ink-3); }
+.ov-n b { color: var(--bad, #b42318); font-weight: 600; }
+.ov-k { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.ov-k i { font-style: normal; font-size: 12.5px; color: var(--ink-2); background: var(--dbg); border-radius: 999px; padding: 2px 8px; }
+.ov-k i.more { background: none; color: var(--ink-3); }
+#stage.overview-on .hud-br, #stage.overview-on #lod, #stage.overview-on .legend, #stage.overview-on #hint { display: none; }
+.treeback { margin-right: 6px; }
+
 /* ---------- Full notes panel ---------- */
 .panel {
   position: absolute; top: 10px; right: 10px; bottom: 10px; width: min(400px, calc(100% - 20px));
@@ -833,9 +849,11 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
   <main class="stage" id="stage" data-lod="nest" data-lines="off">
     <div id="world"><div id="secs"></div><svg id="edges" width="1" height="1"><g id="g-tree"></g><g id="g-x"></g><g id="g-xl"></g></svg></div>
     <div class="empty" id="empty" hidden></div>
+    <div class="overview" id="overview" hidden></div>
     <div class="hud hud-tl">
+      <button class="backbtn treeback" id="treeback" hidden>← All subjects</button>
       <div class="demo-banner" id="demo-banner" hidden><span><b>Demo mesh.</b> Sample notes, nothing here is saved.</span><button class="btn" id="leave-demo">Back to my mesh</button></div>
-      <span class="hint" id="hint">Scroll or pinch into a concept to open it up · drag to pan · <b>click</b> a concept to read its notes beside its branch</span>
+      <span class="hint" id="hint">Scroll or pinch to zoom · drag to pan · <b>click</b> a concept to read its notes · <b>−</b> folds a branch</span>
       <div class="focusbar" id="focusbar" hidden></div>
       <button class="backbtn" id="backbtn" hidden></button>
       <div class="lensbar" id="lensbar" hidden></div>
@@ -1052,7 +1070,39 @@ function scheduleRebuild() {
     afterModelChange();
   });
 }
+// Overview: every subject as a card, grouped by system, with its first concepts listed. Clicking one opens
+// its tree; "All subjects" comes back here.
+function renderOverview() {
+  const ov = $('#overview'), show = !!ORDER.length && !treeView && !(lens && focusId === 'vroot');
+  ov.hidden = !show; world.style.visibility = show ? 'hidden' : '';
+  $('#treeback').hidden = !treeView;
+  stage.classList.toggle('overview-on', show);
+  if (!show) return;
+  const size = id => subtree(id).size, bySys = {};
+  roots().filter(r => r !== 'vroot').forEach(r => (bySys[dom(r)] ||= []).push(r));
+  ov.innerHTML = `<div class="ov-inner">${Object.keys(bySys).sort().map(sys => `
+    <section class="ov-sys dom-${slug(sys)}"><h2>${esc(sys)}</h2><div class="ov-cards">${bySys[sys].sort((a, b) => N[a].label.localeCompare(N[b].label)).map(r => {
+      const ks = kids(r).flatMap(k => N[k].facet ? kids(k) : [k]), flags = [...subtree(r)].filter(openFlag).length;
+      return `<button class="ov-card dom-${slug(sys)}" data-tree="${r}"><span class="ov-t">${esc(N[r].label)}</span>
+        <span class="ov-n">${size(r) - 1} concept${size(r) === 2 ? '' : 's'}${flags ? ` · <b>${flags} to review</b>` : ''}</span>
+        ${ks.length ? `<span class="ov-k">${ks.slice(0, 6).map(k => `<i>${esc(N[k].label)}</i>`).join('')}${ks.length > 6 ? `<i class="more">+${ks.length - 6}</i>` : ''}</span>` : ''}</button>`;
+    }).join('')}</div></section>`).join('')}</div>`;
+}
+function enterTree(r) {
+  if (!N[r] || treeView === r) return;
+  treeView = r; sel = null; sec = null; focusId = null; focusSet = null; collapsed.clear();
+  layoutCache = null; renderOverview(); relayout(false); fit(false);
+}
+function showOverview() {
+  if (panelId) closePanel();
+  treeView = null; sel = null; sec = null; focusId = null; focusSet = null; hist.length = 0;
+  layoutCache = null; relayout(false); renderOverview(); renderBack();
+  $('#overview').scrollTop = 0;
+}
+$('#overview').addEventListener('click', e => { const c = e.target.closest('[data-tree]'); if (c) enterTree(c.dataset.tree); });
+$('#treeback').onclick = showOverview;
 function afterModelChange() {
+  if (treeView && !N[treeView]) treeView = null;
   if (sel && !N[sel]) sel = null;
   if (sec && !N[sec]) sec = null;
   if (panelId && !N[panelId]) panelId = null;
@@ -1060,6 +1110,7 @@ function afterModelChange() {
   if (focusId) focusSet = subtree(focusId);
   relayout();
   renderAll();
+  renderOverview();
   if (!firstFitDone && ORDER.length && (mode !== 'mine' || allLoaded())) { firstFitDone = true; fit(false); }
 }
 async function writeDoc(name, id, data, how = 'set', tries = 0) {
@@ -1129,7 +1180,7 @@ function demoModel() {
 // to read is drawn as dots in the same places; zooming in, the whole generation turns into text at once.
 // Headings that group sub-concepts ("Ulcers by etiology", "Processes") are small tags that keep their place
 // at every zoom; the concepts under them stay the same size as their cousins.
-const NEST = { R0: 420, F0: 40, RATIO: 0.58, READ: 9.5, GAP: 0.85, FACET: 0.84, DOT: 0.5 };
+const NEST = { R0: 420, F0: 40, RATIO: 0.76, READ: 9.5, GAP: 0.85, FACET: 0.84, DOT: 0.5 };
 const lvlFs = l => NEST.F0 * Math.pow(NEST.RATIO, l);
 let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
@@ -1139,7 +1190,7 @@ let nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lab
 // How far the trees are unfolded: generations up to this level are labels, the next one is dots tucked under
 // them, and deeper ones aren't drawn. It follows the zoom (a level opens once its text is readable), so
 // zooming in spreads a level apart to make room for the next, and zooming out folds it back up.
-let unfoldD = 1, holdUnfold = false, fullMode = false;
+let unfoldD = 1, holdUnfold = false, fullMode = true; // the tree is always drawn fully open; nothing unfolds with the zoom
 // Only the branch you're zooming into opens past the first level: `chain` is the path of concepts the pointer
 // has drilled into (one per level). Every subject's first level shows when readable; deeper levels open only
 // under the chain, so the rest of the map holds still.
@@ -1312,11 +1363,13 @@ function bestPack(items, gx, gy, aspect) {
   return best.at;
 }
 let layoutCache = null;
+// The map shows one subject's tree at a time (or a lens); the overview lists them all.
+let treeView = null;
 function layout() {
-  const rs = roots();
+  const rs = roots().filter(r => r === treeView || (r === 'vroot' && lens));
   if (!rs.length) { lastSections = []; return {}; }
   const aspect = Math.max(0.6, Math.min(2.4, (stage.clientWidth || 1200) / (stage.clientHeight || 800)));
-  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect, unfoldD, chain.join(','), [...openPath()].join(',')].join('#');
+  const key = [treeView, ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect, unfoldD, chain.join(','), [...openPath()].join(',')].join('#');
   if (!layoutCache || layoutCache.key !== key) layoutCache = { key, ...layoutParts(rs, aspect) };
   lastSections = layoutCache.sections; nest = layoutCache.nest;
   return layoutCache.pos;
@@ -1329,11 +1382,12 @@ function layoutParts(rs, aspect) {
   // Boxes and each tree's place in them are sized for the tree fully open, so they never move or resize as
   // branches open and close; only what's inside a tree shifts.
   const fkey = layoutCache && layoutCache.fullKey, skey = ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + '~' + N[id].label + (collapsed.has(id) ? '-' : '')).join('|');
-  let size = fullSizes.key === skey ? fullSizes.size : null;
-  if (!size) {
+  if (fullSizes.key !== skey) fullSizes = { key: skey, size: {} };
+  const size = fullSizes.size;
+  if (rs.some(r => !size[r])) {
     const keepNest = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lab: {}, lines: {}, kids: {}, minFs: Infinity };
-    fullMode = true; size = {}; rs.forEach(r => { size[r] = treeLayout(r, kidsOf, {}); }); fullMode = false;
-    nest = keepNest; fullSizes = { key: skey, size };
+    rs.forEach(r => { if (!size[r]) size[r] = treeLayout(r, kidsOf, {}); });
+    nest = keepNest;
   }
   const local = {}, now = {}; rs.forEach(r => { local[r] = {}; now[r] = treeLayout(r, kidsOf, local[r]); });
   const prev = layoutCache && layoutCache.pos;
@@ -1779,6 +1833,7 @@ function relayout(animate = true) {
   step(t0);
   renderSections();
   applyState();
+  renderOverview();
 }
 function relatedSet() {
   if (!sel || !N[sel]) return null;
@@ -1994,13 +2049,11 @@ function lockTree(r) {
   tweenView({ k, x: pad + (w - 2 * pad - (B[2] - B[0]) * k) / 2 - B[0] * k, y: top + Math.max(0, (h - top - pad - (B[3] - B[1]) * k) / 2) - B[1] * k });
 }
 function applyView() {
-  if (ORDER.length && !holdUnfold) { const D = unfoldFor(view.k); if (D !== unfoldD || zoomPt) reflow(D); }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   stage.style.setProperty('--kinv', (1 / view.k).toFixed(5));
   stage.dataset.lod = 'nest';
   if (ORDER.length && nestPaint()) drawEdges();
-  if (ORDER.length) syncTreeFocus();
-  $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : 'Zoom into a concept to open it up';
+  $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : (treeView && N[treeView] ? N[treeView].label : '');
 }
 function zoomAt(mx, my, f) {
   const { lo, hi } = zoomRange();
@@ -2085,7 +2138,7 @@ function ensureVisible(secOnly = false) {
   }, reduceMotion ? 30 : 380);
 }
 stage.addEventListener('wheel', e => {
-  if (e.target.closest('.panel, .empty, .sheet')) return;
+  if (e.target.closest('.panel, .empty, .sheet, .overview')) return;
   const scr = e.target.closest('.msecs'); if (scr && scr.scrollHeight > scr.clientHeight + 2 && !e.ctrlKey) return;
   e.preventDefault();
   const r = stage.getBoundingClientRect(); viewAnim++;
@@ -2100,6 +2153,7 @@ function pinchState() {
 }
 stage.addEventListener('pointerdown', e => {
   lastPointerType = e.pointerType || 'mouse';
+  if (e.target.closest('.overview')) return;
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size >= 2) {
@@ -2184,7 +2238,6 @@ world.addEventListener('click', e => {
 });
 function tapSelect(id) {
   if (!N[id]) return;
-  if (!isPhone() && !N[id].parent && !(treeLock === id && treeOn === id)) { if (panelId) closePanel(); lockTree(id); return; }
   if (!isPhone()) { // laptop: the notes open in the side panel, and the map frames this concept's branch beside it
     if (id === sel && panelId === id) { closePanel(); return; }
     sec = null; secHist.length = 0; panelId = id; panelMode = '';
@@ -2251,6 +2304,7 @@ function closeMain() {
   select(next, { center: true }); renderBack();
 }
 function select(id, { center = false } = {}) {
+  if (id && N[id] && id !== 'vroot' && !(lens && focusId === 'vroot')) { const r = rootOf(id); if (r !== treeView) enterTree(r); }
   if (id !== sel) photoOpen = null;
   if (id && focusSet && !focusSet.has(id)) { focusId = null; focusSet = null; renderFocusBar(); applyView(); }
   sel = id; if (!id) { sec = null; secHist.length = 0; }
@@ -2926,7 +2980,7 @@ $('#m-x').onclick = () => { if (!ctl || confirm('Stop what Claude is doing and c
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!modal.hidden) { if (!ctl) closeModal(); }
-    else if (treeLock && !panelId && !sel) { treeLock = null; syncTreeFocus(); }
+    else if (treeView && !panelId && !sel && !focusId && !sec) showOverview();
     else if (panelId && sec && !isPhone()) { sec = null; secHist.length = 0; applyState(); renderPanel(); }
     else if (panelId) closePanel(); else if (sec) { sec = null; secHist.length = 0; applyState(); } else if (sel) closeMain(); else if (lens && focusId === 'vroot') closeLens(); else if (focusId) backOut();
   }
