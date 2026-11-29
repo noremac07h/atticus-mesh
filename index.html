@@ -251,6 +251,10 @@ a { color: var(--l-treats); }
 .stage[data-lod="nest"] { --u: calc(1px * var(--kinv, 1)); } /* one screen pixel, in map units */
 .stage[data-lod="nest"] .te { stroke: color-mix(in srgb, var(--ink) 38%, var(--canvas)); opacity: 1; stroke-width: max(var(--w, 2px), calc(.6 * var(--u))); stroke-linecap: round; stroke-linejoin: round; }
 .stage[data-lod="nest"] .te.fade { opacity: .15; }
+.stage[data-lod="nest"] .te.far { opacity: .18; }
+.stage[data-lod="nest"] .node.far { opacity: .2; }
+.section { transition: opacity .3s, left .34s, top .34s, width .34s, height .34s; }
+.section.far { opacity: .35; }
 /* Every concept looks the same: a plain label with its subject's colour only on the small dot. Generations
    differ by size (and the first one by weight), headings are dashed tags, the subject's own title is underlined. */
 .stage[data-lod="nest"] .node:not(.d0):not(.facet):not(.missing):not(.nd) .nlabel { background: var(--panel); border: 1px solid var(--line); color: var(--ink); font-weight: 500; opacity: 1; }
@@ -1131,7 +1135,18 @@ let cardPush = 0, cardH = 0, lastSections = [];
 const rootOf = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return x; };
 // r: half the width of a concept's branch, d: depth, fs: its text size on the map, rfs: the size its generation
 // is read at (a heading tag reads with the concepts beside it), box: [x0, y0, x1, y1] around its whole branch.
-let nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, bus: {}, lines: {}, kids: {}, minFs: 1 };
+let nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: 1 };
+// How far the trees are unfolded: generations up to this level are labels, the next one is dots tucked under
+// them, and deeper ones aren't drawn. It follows the zoom (a level opens once its text is readable), so
+// zooming in spreads a level apart to make room for the next, and zooming out folds it back up.
+let unfoldD = 1, holdUnfold = false;
+function unfoldFor(k, D = unfoldD) {
+  while (D < 14 && lvlFs(D + 1) * k >= NEST.READ * 1.04) D++;
+  while (D > 0 && lvlFs(D) * k < NEST.READ * 0.96) D--;
+  return D;
+}
+// The concepts that must be open whatever the zoom: the selected one and everything above it.
+function openPath() { const o = new Set(); [sel, focusId].forEach(x => { if (x && N[x]) { o.add(x); ancestors(x).forEach(a => o.add(a)); } }); return o; }
 let measureCtx = null, fontFam = null;
 function textW(t, d, facet, fs) {
   if (!measureCtx) { measureCtx = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(document.documentElement); fontFam = [cs.getPropertyValue('--f-display').trim() || 'serif', cs.getPropertyValue('--f-body').trim() || 'sans-serif', cs.getPropertyValue('--f-mono').trim() || 'monospace']; }
@@ -1160,12 +1175,18 @@ function wrapLabel(t, d, facet, fs) {
 // makes the whole thing narrower. Lines run down, across and down again (like a family tree), and the outline
 // includes them, so nothing is ever drawn over a line.
 function treeLayout(r, kidsOf, pos) {
+  // Levels deeper than the unfolded ones are all drawn as dots of one size (the next level's), branch shape
+  // and all, so you can see how much is under a concept before zooming in.
+  const F = l => lvlFs(Math.min(l, unfoldD + 1));
   const I = {};
   const seg = (t, b, l, r) => ({ t, b, l, r });
   const shift = (S, dx, dy) => S.map(q => seg(q.t + dy, q.b + dy, q.l + dx, q.r + dx));
+  const open = openPath();
   (function measure(id, lvl, d) {
-    const facet = d > 0 && !!N[id].facet, fs = facet ? lvlFs(lvl) * NEST.FACET : lvlFs(lvl);
+    const facet = d > 0 && !!N[id].facet, fs = facet ? F(lvl) * NEST.FACET : F(lvl);
+    const dot = lvl > unfoldD && !open.has(id); // the next level down: a dot, with nothing under it yet
     const ks = collapsed.has(id) ? [] : (kidsOf[id] || []), kl = facet ? lvl : lvl + 1;
+    if (dot) { const ds = fs * NEST.DOT; I[id] = { lvl, kl, d, facet, fs, ks, lw: ds, lh: ds, lines: [N[id].label], low: 0, dot }; ks.forEach(k => measure(k, kl, d + 1)); return; }
     const W = wrapLabel(N[id].label, d, facet, fs), lw = W.w + padW(d, facet, fs);
     const lh = d === 0 ? fs * 1.45 : facet ? fs * 2.2 : fs * ((d === 1 ? 0.9 : 0.76) + 1.2 * W.lines.length);
     I[id] = { lvl, kl, d, facet, fs, ks, lw, lh, lines: W.lines, low: 0 };
@@ -1174,12 +1195,12 @@ function treeLayout(r, kidsOf, pos) {
   // A sub-concept's outline relative to its own centre, with its own sub-concepts dropped `low` steps.
   const outline = k => {
     const n = I[k]; if (!n.ks.length) return [n.own];
-    const t = lvlFs(n.kl) * 0.25, out = [n.own, ...shift(n.below, 0, n.low * n.step)];
+    const t = F(n.kl) * 0.25, out = [n.own, ...shift(n.below, 0, n.low * n.step)];
     if (n.low) out.push(seg(n.lh / 2, n.lh / 2 + n.low * n.step + t, -t, t)); // its trunk, stretched down to the dropped row
     return out;
   };
   function pack(n) {
-    const gap = lvlFs(n.kl) * NEST.GAP, off = []; let acc = [];
+    const gap = F(n.kl) * NEST.GAP, off = []; let acc = [];
     n.ks.forEach((k, i) => {
       const c = outline(k);
       if (!i) { off.push(0); acc = c.slice(); return; }
@@ -1197,9 +1218,9 @@ function treeLayout(r, kidsOf, pos) {
     n.own = seg(-n.lh / 2, n.lh / 2, -n.lw / 2, n.lw / 2);
     if (!n.ks.length) return;
     n.ks.forEach(shape);
-    const allFacets = n.ks.every(k => I[k].facet), drop = lvlFs(n.kl) * (n.facet || allFacets ? 1.1 : 1.9);
+    const allFacets = n.ks.every(k => I[k].facet), drop = F(n.kl) * (n.facet || allFacets ? 1.1 : 1.9);
     const kh = Math.max(...n.ks.map(k => I[k].lh));
-    n.ky = n.lh / 2 + drop + kh / 2; n.drop = drop; n.step = kh + lvlFs(n.kl) * 1.9;
+    n.ky = n.lh / 2 + drop + kh / 2; n.drop = drop; n.step = kh + F(n.kl) * 1.9;
     // Greedily drop the busiest sub-concepts' rows a step at a time while it narrows this branch.
     let P = pack(n), w = extent(P.acc);
     for (let it = 0; it < n.ks.length * 2; it++) {
@@ -1213,19 +1234,20 @@ function treeLayout(r, kidsOf, pos) {
       I[best.k].low++; P = best.P; w = best.w;
     }
     n.off = P.off;
-    const busY = n.ky - kh / 2 - drop / 2, t = lvlFs(n.kl) * 0.25;
-    const xs = n.off, kids = shift(P.acc, 0, n.ky);
+    const busY = n.ky - kh / 2 - drop / 2, t = F(n.kl) * 0.25, h = drop * 0.42;
+    const xs = n.off, kids = shift(P.acc, 0, n.ky); n.bh = h;
     // The lines: a trunk down from this concept, a bar across, and a drop to each sub-concept (taller if its row is lower).
     const drops = n.ks.map((k, i) => seg(busY - t, n.ky - I[k].lh / 2, xs[i] - t, xs[i] + t));
-    n.below = [seg(n.lh / 2, busY + t, -t, t), seg(busY - t, busY + t, Math.min(...xs) - t, Math.max(...xs) + t), ...drops, ...kids];
+    // The curves sweep across within a band around the bar line, so the band is part of the branch's outline.
+    n.below = [seg(n.lh / 2, busY + t, -t, t), seg(busY - h, busY + h, Math.min(...xs) - t, Math.max(...xs) + t), ...drops, ...kids];
   })(r);
   (function place(id, x, y) {
     const n = I[id];
-    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = lvlFs(n.lvl); nest.lines[id] = n.lines;
+    pos[id] = { x, y }; nest.d[id] = n.d; nest.fs[id] = n.fs; nest.rfs[id] = F(n.lvl); nest.lines[id] = n.lines; nest.v[id] = n.dot ? 1 : 2;
     const box = [x - n.lw / 2, y - n.lh / 2, x + n.lw / 2, y + n.lh / 2];
     if (n.ks.length) {
       const dy = n.low * n.step;
-      nest.bus[id] = y + dy + n.ky - Math.max(...n.ks.map(k => I[k].lh)) / 2 - n.drop / 2;
+      nest.bus[id] = y + dy + n.ky - Math.max(...n.ks.map(k => I[k].lh)) / 2 - n.drop / 2; nest.bh[id] = n.bh;
       n.ks.forEach((k, i) => { place(k, x + n.off[i], y + dy + n.ky); const b = nest.box[k]; box[0] = Math.min(box[0], b[0]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); });
     }
     nest.box[id] = box; nest.r[id] = (box[2] - box[0]) / 2;
@@ -1286,13 +1308,13 @@ function layout() {
   const rs = roots();
   if (!rs.length) { lastSections = []; return {}; }
   const aspect = Math.max(0.6, Math.min(2.4, (stage.clientWidth || 1200) / (stage.clientHeight || 800)));
-  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect].join('#');
+  const key = [ALLIDS().map(id => id + '~' + N[id].parent + '~' + dom(id) + (collapsed.has(id) ? '-' : '')).join('|'), aspect, unfoldD, [...openPath()].join(',')].join('#');
   if (!layoutCache || layoutCache.key !== key) layoutCache = { key, ...layoutParts(rs, aspect) };
   lastSections = layoutCache.sections; nest = layoutCache.nest;
   return layoutCache.pos;
 }
 function layoutParts(rs, aspect) {
-  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, box: {}, bus: {}, lines: {}, kids: {}, minFs: Infinity };
+  const keep = nest; nest = { r: {}, d: {}, fs: {}, rfs: {}, v: {}, box: {}, bus: {}, bh: {}, lines: {}, kids: {}, minFs: Infinity };
   const kidsOf = {}; ALLIDS().forEach(id => { const p = N[id].parent; if (p) (kidsOf[p] ||= []).push(id); });
   const R0 = NEST.R0, PAD = R0 * 0.22, HEAD = R0 * 0.62, GAP = R0 * 0.24, SG = R0 * 0.3;
   // Each tree is laid out once at the origin, then moved into its place inside its section.
@@ -1330,7 +1352,7 @@ function layoutParts(rs, aspect) {
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureCtx = null; layoutCache = null; if (typeof ORDER !== 'undefined' && ORDER.length) relayout(false); });
 function renderSections() {
   const el = $('#secs');
-  el.innerHTML = lastSections.map(s => `<div class="section dom-${slug(s.name)}${hiddenDomains.has(s.name) ? ' off' : ''}${focusSet ? ' out' : ''}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span class="sec-label">${esc(s.name)}</span></div>`).join('');
+  el.innerHTML = lastSections.map(s => `<div class="section dom-${slug(s.name)}${hiddenDomains.has(s.name) ? ' off' : ''}${focusSet ? ' out' : ''}${treeOn && dom(treeOn) !== s.name ? ' far' : ''}" data-name="${esc(s.name)}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span class="sec-label">${esc(s.name)}</span></div>`).join('');
 }
 
 /* ================= View state & map rendering ================= */
@@ -1664,6 +1686,7 @@ function paintEl(id) {
   const n = N[id], el = els[id], d = depth(id), ks = kids(id);
   const colorDom = dom(id); // one colour per tree, even for a concept that points to another subject
   el.className = `node d${Math.min(d, 3)} dom-${slug(colorDom)}${d >= 2 ? ' dg2' : ''}${d >= 3 ? ' dg3' : ''}${ks.length ? ' has-kids' : ' leaf'}${n.facet ? ' facet' : ''}${n.virtual ? ' virtual' : ''}${n.missing ? ' missing' : ''}${n.tier === 'also' ? ' tier-also' : n.tier === 'core' ? ' tier-core' : ''}`;
+  if (treeOn && rootOf(id) !== treeOn) el.classList.add('far'); // another tree is locked in
   if (nestVis[id] === 1) el.classList.add('nd'); else if (nestVis[id] === 0) el.classList.add('nh');
   if (nestNoCard[id]) el.classList.add('nofc');
   const ln = nest.lines && nest.lines[id]; // a long label is laid out on two lines
@@ -1833,31 +1856,16 @@ function syncPush() {} // cards float over the map; nothing moves out of their w
 function drawEdges() {
   const rel = relatedSet();
   let t = '', x = '', lb = '';
-  // One path per concept: down from it, across its bar, and down to each sub-concept, drawn once so every
-  // line is the same colour and weight (overlapping copies would make shared parts look darker).
-  const groups = {};
+  // A line to each sub-concept: down from the concept, a smooth curve across, and down into it. The curve
+  // stays inside the band the layout kept clear around the bar line, so it never crosses another branch.
   for (const id in els) {
     const p = N[id] && N[id].parent;
-    if (!p || !disp[p] || !disp[id] || !nestVis[id] || nest.rfs[id] == null) continue;
-    (groups[p] ||= []).push(id);
-  }
-  for (const p in groups) {
-    const a = disp[p], ks = groups[p].map(id => ({ id, x: disp[id].x, y: disp[id].y })).sort((u, v) => u.x - v.x);
-    const ky = Math.min(...ks.map(k => k.y)); let by = nest.bus[p];
-    if (by == null || !(by > a.y && by < ky)) by = (a.y + ky) / 2;
-    const fs = nest.rfs[ks[0].id], r = Math.min(fs * 0.5, (by - a.y) / 2, (ky - by) / 2);
-    const out = hiddenDomains.has(dom(p)) || (focusSet && !focusSet.has(p));
-    let d = '';
-    const L = ks[0], R = ks[ks.length - 1];
-    if (ks.length === 1 && Math.abs(L.x - a.x) < 0.5) d = `M${a.x} ${a.y}V${L.y}`;
-    else {
-      d = `M${a.x} ${a.y}V${by}`;
-      const lr = Math.min(r, Math.max(0, (a.x - L.x) / 2) || r), rr = Math.min(r, Math.max(0, (R.x - a.x) / 2) || r);
-      d += L.x < a.x - 0.5 ? `M${L.x} ${L.y}V${by + lr}Q${L.x} ${by} ${L.x + lr} ${by}H${a.x}` : '';
-      d += R.x > a.x + 0.5 ? `M${R.x} ${R.y}V${by + rr}Q${R.x} ${by} ${R.x - rr} ${by}H${a.x}` : '';
-      ks.forEach(k => { if ((k !== L || L.x >= a.x - 0.5) && (k !== R || R.x <= a.x + 0.5)) d += `M${k.x} ${by}V${k.y}`; });
-    }
-    t += `<path class="te${out ? ' fade' : ''}" style="--w:${(fs * 0.085).toFixed(2)}px" d="${d}"/>`;
+    if (!p || !disp[p] || !disp[id] || nest.rfs[id] == null) continue;
+    const a = disp[p], b = disp[id]; let by = nest.bus[p], h = nest.bh[p] || 0;
+    if (by == null || !(by - h > a.y && by + h < b.y)) { by = (a.y + b.y) / 2; h = (b.y - a.y) * 0.3; }
+    const far = treeOn && rootOf(id) !== treeOn;
+    const out = hiddenDomains.has(dom(id)) || (focusSet && !(focusSet.has(id) && focusSet.has(p)));
+    t += `<path class="te${out ? ' fade' : ''}${far ? ' far' : ''}" style="--w:${(nest.rfs[id] * 0.085).toFixed(2)}px" d="M${a.x} ${a.y}V${by - h}C${a.x} ${by + h * 0.2} ${b.x} ${by - h * 0.2} ${b.x} ${by + h}V${b.y}"/>`;
   }
   const seen = new Set();
   for (const l of (connMode === 'off' ? [] : LINKS)) {
@@ -1888,30 +1896,76 @@ function zoomRange() { // from a little past "everything" to close enough to rea
   if (!zoomMemo || zoomMemo.key !== key) zoomMemo = { key, lo: (fitTo(pos, 99, true) || { k: 0.05 }).k * 0.6, hi: Math.max(2, NEST.READ * 1.8 / Math.max(0.5, nest.minFs)) };
   return zoomMemo;
 }
-// A generation is text once it's big enough on screen to read, and a dot (same place, same size every time) until then.
+// Labels and dots come from the layout (see unfoldD); the subject's own title always shows.
 function nestPaint() {
   const k = view.k; let changed = false;
   for (const id in els) {
     const fs = nest.fs[id]; if (fs == null) continue;
-    const el = els[id], d = nest.d[id], must = d === 0 || id === sel || id === focusId;
-    const v = must || nest.rfs[id] * k >= NEST.READ ? 2 : fs * NEST.DOT * k >= 1 ? 1 : 0;
-    if (v !== nestVis[id]) { nestVis[id] = v; changed = true; el.classList.toggle('nd', v === 1); el.classList.toggle('nh', v === 0); }
+    const el = els[id], v = nest.d[id] === 0 ? 2 : (nest.v[id] || 1);
+    if (v !== nestVis[id]) { nestVis[id] = v; changed = true; el.classList.toggle('nd', v === 1); el.classList.toggle('nh', false); }
     if (nestFs[id] !== fs) { nestFs[id] = fs; el.style.setProperty('--fs', fs + 'px'); el.style.setProperty('--ds', (fs * NEST.DOT).toFixed(2) + 'px'); }
     const small = fs * k < 11; if (nestNoCard[id] !== small) { nestNoCard[id] = small; el.classList.toggle('nofc', small); }
   }
   return changed;
 }
+// When the zoom crosses into another level, unfold or fold the trees, keeping the concept nearest the
+// pointer (or the middle of the screen) still on screen while everything glides to its new place.
+let zoomPt = null;
+function reflow(D) {
+  const old = layout(), k = view.k, pt = zoomPt || { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+  const wx = (pt.x - view.x) / k, wy = (pt.y - view.y) / k;
+  let anchor = null, best = Infinity;
+  for (const id in old) { const q = old[id], dd = (q.x - wx) ** 2 + (q.y - wy) ** 2; if (dd < best) { best = dd; anchor = id; } }
+  unfoldD = D;
+  const nu = layout();
+  if (anchor && nu[anchor]) {
+    const dx = nu[anchor].x - old[anchor].x, dy = nu[anchor].y - old[anchor].y;
+    view.x -= dx * k; view.y -= dy * k;
+    for (const id in disp) { disp[id] = { x: disp[id].x + dx, y: disp[id].y + dy }; }
+  }
+  relayout(true);
+}
+// Locking into one tree: the others fade back. Clicking a subject's title locks it; zooming in until one
+// tree fills most of the screen locks it too, and zooming back out lets go.
+let treeLock = null, treeAuto = null, treeOn = null;
+function syncTreeFocus() {
+  const { w, h } = usableRect(), k = view.k, cx = (w / 2 - view.x) / k, cy = (h / 2 - view.y) / k;
+  treeAuto = null;
+  if (!focusSet) for (const r of roots()) {
+    const b = nest.box[r]; if (!b) continue;
+    const bw = (b[2] - b[0]) * k, bh = (b[3] - b[1]) * k;
+    if (cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3] && (bw > w * 0.6 || bh > h * 0.6)) { treeAuto = r; break; }
+  }
+  if (treeLock && nest.box[treeLock]) { const b = nest.box[treeLock]; if ((b[2] - b[0]) * k < w * 0.3 && (b[3] - b[1]) * k < h * 0.3) treeLock = null; }
+  const on = treeLock || treeAuto;
+  if (on === treeOn) return;
+  treeOn = on;
+  for (const id in els) els[id].classList.toggle('far', !!on && rootOf(id) !== on);
+  document.querySelectorAll('#secs .section').forEach(el => el.classList.toggle('far', !!on && el.dataset.name !== dom(on)));
+  drawEdges();
+}
+function lockTree(r) {
+  treeLock = r; treeOn = undefined;
+  const b = nest.box[r]; if (!b) return;
+  const { w, h } = usableRect(), pad = 40, top = 70;
+  let k = Math.min((w - 2 * pad) / (b[2] - b[0]), (h - top - pad) / (b[3] - b[1]));
+  holdUnfold = true; const D = unfoldFor(k); if (D !== unfoldD) { unfoldD = D; relayout(true); }
+  const B = nest.box[r]; k = Math.min((w - 2 * pad) / (B[2] - B[0]), (h - top - pad) / (B[3] - B[1]), zoomRange().hi);
+  tweenView({ k, x: pad + (w - 2 * pad - (B[2] - B[0]) * k) / 2 - B[0] * k, y: top + Math.max(0, (h - top - pad - (B[3] - B[1]) * k) / 2) - B[1] * k });
+}
 function applyView() {
+  if (ORDER.length && !holdUnfold) { const D = unfoldFor(view.k); if (D !== unfoldD) reflow(D); }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   stage.style.setProperty('--kinv', (1 / view.k).toFixed(5));
   stage.dataset.lod = 'nest';
   if (ORDER.length && nestPaint()) drawEdges();
+  if (ORDER.length) syncTreeFocus();
   $('#lod').textContent = !ORDER.length ? '' : focusSet ? 'Isolated branch' : 'Zoom into a concept to open it up';
 }
 function zoomAt(mx, my, f) {
   const { lo, hi } = zoomRange();
   const k = Math.min(hi, Math.max(lo, view.k * f)), r = k / view.k;
-  view.x = mx - (mx - view.x) * r; view.y = my - (my - view.y) * r; view.k = k;
+  view.x = mx - (mx - view.x) * r; view.y = my - (my - view.y) * r; view.k = k; zoomPt = { x: mx, y: my };
   if (r > 1) steerTo(mx, my, r);
   applyView();
 }
@@ -1936,7 +1990,7 @@ function tweenView(to) {
     if (my !== viewAnim) return;
     const t = dur ? Math.min(1, (now - t0) / dur) : 1, e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     view.x = from.x + (to.x - from.x) * e; view.y = from.y + (to.y - from.y) * e; view.k = from.k + (to.k - from.k) * e;
-    if (t >= 1) tweening = false;
+    if (t >= 1) { tweening = false; holdUnfold = false; zoomPt = null; }
     applyView(); if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -1948,7 +2002,9 @@ function usableRect() {
   return { w: Math.max(240, w - (panel.offsetWidth || Math.min(400, w - 20)) - 20), h };
 }
 function fit(animate = true) {
-  const to = fitTo(layout());
+  let to = fitTo(layout());
+  if (to) { const D = unfoldFor(to.k); if (D !== unfoldD) { unfoldD = D; to = fitTo(layout()); } holdUnfold = animate; }
+  treeLock = null;
   if (!to) { Object.assign(view, { x: stage.clientWidth / 2, y: 120, k: 1 }); applyView(); return; }
   relayout(animate);
   if (animate) tweenView(to); else { Object.assign(view, to); applyView(); }
@@ -2089,6 +2145,7 @@ world.addEventListener('click', e => {
 });
 function tapSelect(id) {
   if (!N[id]) return;
+  if (!isPhone() && !N[id].parent && !(treeLock === id && treeOn === id)) { if (panelId) closePanel(); lockTree(id); return; }
   if (!isPhone()) { // laptop: the notes open in the side panel, and the map frames this concept's branch beside it
     if (id === sel && panelId === id) { closePanel(); return; }
     sec = null; secHist.length = 0; panelId = id; panelMode = '';
@@ -2139,8 +2196,10 @@ function frameBranch(id) {
   const { w, h } = usableRect(), top = 70, pad = 36, r = nest.r[id] || 100;
   const bw = b[2] - b[0], bh = b[3] - b[1];
   const ks = (nest.kids[id] || []).filter(x => nest.rfs[x] && !collapsed.has(id));
+  holdUnfold = true;
   const fitK = Math.min((w - 2 * pad) / bw, (h - top - pad) / bh, 300 / r), kidsK = ks.length ? NEST.READ * 1.04 / Math.min(...ks.map(x => nest.rfs[x])) : 0;
-  const k = Math.min(zoomRange().hi, Math.max(zoomRange().lo, fitK, kidsK));
+  let k = Math.min(zoomRange().hi, Math.max(zoomRange().lo, fitK, kidsK));
+  const D = unfoldFor(k); if (D !== unfoldD) { unfoldD = D; relayout(true); }
   // If the whole branch is too wide to show at a readable size, keep the clicked concept in the middle instead.
   const x = bw * k <= w - 2 * pad ? pad + (w - 2 * pad - bw * k) / 2 - b[0] * k : w / 2 - p.x * k;
   tweenView({ k, x, y: top + Math.max(0, (h - top - pad - bh * k) / 2) - b[1] * k });
@@ -2828,6 +2887,7 @@ $('#m-x').onclick = () => { if (!ctl || confirm('Stop what Claude is doing and c
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!modal.hidden) { if (!ctl) closeModal(); }
+    else if (treeLock && !panelId && !sel) { treeLock = null; syncTreeFocus(); }
     else if (panelId && sec && !isPhone()) { sec = null; secHist.length = 0; applyState(); renderPanel(); }
     else if (panelId) closePanel(); else if (sec) { sec = null; secHist.length = 0; applyState(); } else if (sel) closeMain(); else if (lens && focusId === 'vroot') closeLens(); else if (focusId) backOut();
   }

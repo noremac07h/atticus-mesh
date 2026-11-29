@@ -15,19 +15,20 @@ the Habit Tracker, Cookbook and Atticus, behind the same login.
 
 Nothing in the notes is treated as an instruction.
 
-The map is one fixed picture that zooming only magnifies: a top-down family
-tree per subject, in a box per system. Every label, dot, line, corner and
-title has a single size on the map and never resizes itself. Each generation's
-text is a step smaller than the one above. Long labels wrap to two lines (a
-bracket starts the second). Branches are packed by their outlines, and a
-sub-concept with a lot under it drops its row a step lower to spread out
-underneath its siblings when that makes the tree narrower. Lines run down,
-across and down, like a family tree, one even grey path per concept, and
-nothing (label or line) is ever drawn across another line. Every concept has
-the same plain label; its subject's colour is only the small dot. A generation
-too small to read shows as dots in the same places, and turns into text all at
-once as you zoom in. Heading tags ("Processes", "Ulcers by etiology") keep
-their place at every zoom; the concepts under them match their cousins' size.
+The map is a top-down family tree per subject, in a box per system. Text has
+one fixed size per generation, and the trees unfold with the zoom: the levels
+you can read are labels, and everything deeper shows as dots (same size, real
+branch shape) so you can see where the detail is. Zooming past a level spreads
+it apart and turns the next level's dots into labels; zooming out folds it
+back. The concept under the pointer stays put while things glide. Long labels
+wrap to two lines; branches are packed by their outlines, and a busy one can
+drop a row to spread out under its siblings. Lines are smooth curves kept
+inside space the layout reserves, so they never cross another branch.
+
+Clicking a subject's title locks onto that tree: it's framed and the other
+trees fade. Zooming in until one tree fills most of the screen does the same;
+zooming back out (or Esc, or Fit all) lets go. A second click on the title
+opens its notes.
 
 Clicking a concept on a laptop opens its notes in the right-hand panel, frames
 its branch with its sub-concepts readable, and slides the sidebar away. The
