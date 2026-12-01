@@ -27,7 +27,23 @@ function linkSection(kind, l, self) {
     structure: { complication: ['Clinical relevance', 'Clinical relevance'], related: ['Location & relations', 'Location & relations'] },
     tissue: { related: ['Function', 'Function'] },
     development: { causes: ['Anomalies', null], complication: ['Anomalies', 'Anomalies'], related: ['Derivatives', 'Derivatives'] },
+    presentation: { presents: [null, 'Differential diagnosis'], differential: [null, 'Differential diagnosis'], causes: [null, 'Why it happens'], diagnoses: [null, 'Investigations'], treats: [null, 'Initial management'] },
+    finding: { presents: [null, 'Causes'], causes: [null, 'Causes'], differential: [null, 'Causes'], diagnoses: [null, 'How to elicit or measure'] },
+    pathway: { causes: ['Defects & diseases', null], complication: ['Defects & diseases', null], related: ['Steps', 'Drugs acting here'] },
+    pathprocess: { causes: ['Outcomes', 'Triggers'], related: ['Examples', 'Examples'] },
+    concept: { related: ['Examples', 'Examples'] },
+    bone: { supplies: [null, 'Blood supply'], related: ['Attachments', 'Attachments'] },
+    muscle: { innervates: [null, 'Nerve supply'], supplies: [null, 'Blood supply'], related: ['Relations', 'Relations'] },
+    nerve: { innervates: ['Motor supply', null], related: ['Course', 'Course'] },
+    vessel: { supplies: ['Territory supplied', null], drains: ['Venous & lymphatic drainage', null], related: ['Branches', 'Branches'] },
+    joint: { innervates: [null, 'Blood & nerve supply'], supplies: [null, 'Blood & nerve supply'], related: ['Movements & muscles', 'Movements & muscles'] },
+    region: { related: ['Contents', 'Contents'] },
+    professional: { related: ['Application', 'Application'] },
+    skill: { diagnoses: ['Findings & interpretation', null], related: ['Steps', 'Steps'] },
   };
+  for (const k of ['disease']) Object.assign(M[k], { presents: ['Clinical features', null], differential: ['Differential diagnosis', 'Differential diagnosis'], contraindicated: [null, 'Treatment'] });
+  Object.assign(M.drug, { contraindicated: ['Contraindications & interactions', null] });
+  Object.assign(M.structure, { supplies: [null, 'Blood supply'], innervates: [null, 'Nerve supply'], drains: [null, 'Lymphatic drainage'] });
   const hit = (M[kind] || {})[t]; const sec = hit && hit[src ? 0 : 1];
   if (sec) return sec;
   if (kind === 'group') return 'Key comparisons';
@@ -86,7 +102,7 @@ function loadModel(concepts, links, flags, sessions) {
       scenes: arr(c.scenes).filter(x => x && x.scene).slice(0, 8),
       quiz: c.quiz && typeof c.quiz === 'object' ? c.quiz : null, quizQs: c.quizQs && typeof c.quizQs === 'object' ? c.quizQs : null,
       gapsDone: arr(c.gapsDone).filter(g => g && g.text).slice(-40), tables: arr(c.tables).filter(t => t && t.id && arr(t.rows).length).slice(0, 8),
-      bottomLine: str(c.bottomLine, 300), anki: c.anki && typeof c.anki === 'object' && c.anki.count > 0 ? { count: +c.anki.count || 0, query: str(c.anki.query, 120) } : null };
+      bottomLine: str(c.bottomLine, 300), discipline: str(c.discipline, 40), anki: c.anki && typeof c.anki === 'object' && c.anki.count > 0 ? { count: +c.anki.count || 0, query: str(c.anki.query, 120) } : null };
     ORDER.push(c.id);
   });
   for (const id of ORDER) { // repair: missing parents become roots; break cycles
@@ -771,7 +787,8 @@ function sectionsHTML(id, act, compact) {
     const ss = pl && pl.sub ? sc.sub.find(x => stripPhotos(x.title).toLowerCase() === String(pl.sub).toLowerCase()) : null;
     (ss || sc).links.push(l);
   }
-  const rank = sc => { const i = order.findIndex(o => o.toLowerCase() === sc.title.toLowerCase()); return i < 0 ? (sc.title === 'Connections' ? 999 : 500) : i; };
+  const alias = (MeshOrganizer.TITLE_ALIASES || {})[n.kind] || {};
+  const rank = sc => { const t = alias[sc.title] || sc.title, i = order.findIndex(o => o.toLowerCase() === t.toLowerCase()); return i < 0 ? (sc.title === 'Connections' ? 999 : 500) : i; };
   secs.sort((a, b) => rank(a) - rank(b));
   return `<div class="secs${compact ? ' compact' : ''}">${slideBar(real)}${secs.map((sc, i) => {
     const count = sc.points.length + sc.sub.reduce((t, x) => t + x.points.length + x.links.length, 0) + sc.links.length;
@@ -1549,6 +1566,7 @@ function renderPanel() {
   panel.innerHTML = split ? `<div class="p-main">${mainHTML}</div><div class="p-sec dom-${slug(dom(sec))}" data-id="${sec}">${cardBody(sec, 'sec')}</div>` : mainHTML;
   if (split) panel.querySelector('.p-main').scrollTop = keepTop; else if (prevMain) panel.scrollTop = keepTop;
   if (panelMode === 'rename') { const i = $('#rename-in'); i.focus(); i.select(); }
+  if (window.__cases) window.__cases.decoratePanel(pid, panel);
 }
 panel.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -2132,8 +2150,15 @@ function stepInput() {
 // The organizer's logic lives in organizer.js (shared with Atticus); these pass it the page's model.
 const pageModel = () => ({ N, ORDER, LINKS, ALL: ALLIDS(), aliasRe, aliasMap, aliasKey });
 function meshForPrompt(focusText = null, opts = {}) { if (focusText != null) buildAliases(); return MeshOrganizer.meshForPrompt(pageModel(), focusText, opts); }
+// The learning objectives this transcript may answer go with it (narrowed locally, by shared words),
+// so Claude links the cards it touches to them; parseProposal reads the links back with orgLo.
+let orgLo = { back: {}, text: {} };
 function buildPrompt(transcript, meshText, partial, tutorGaps = []) {
-  return MeshOrganizer.buildPrompt(transcript, meshText, partial, tutorGaps, palacePromptPart(transcript), palaceJsonPart(transcript));
+  const los = window.__cases ? window.__cases.objectiveList() : [];
+  const ob = MeshOrganizer.objectivesForPrompt(MeshOrganizer.relevantObjectives(los, transcript));
+  orgLo = { back: ob.back, text: Object.fromEntries(los.map(o => [o.id, o.text])) };
+  return MeshOrganizer.buildPrompt(transcript, meshText, partial, tutorGaps, palacePromptPart(transcript), palaceJsonPart(transcript),
+    { subjects: MeshOrganizer.subjectsFor(pageModel()), objText: ob.text });
 }
 // The memory-palace part of the organize prompt, only when the transcript talks about the palace (never for slides).
 const palaceAsked = t => !slideRun && /palace|mind palace|memory scene|\blocus\b|loci/i.test(String(t || ''));
@@ -2408,7 +2433,7 @@ async function stepProcessing(transcript, reorg = null) {
   try {
     setStep(1);
     const out = await sample.json(reorg ? buildReorgPrompt(meshText, alias, reorg.label, reorg.how) : buildPrompt(transcript, meshText, mp.partial, inboxGaps()), {
-      modelTier: 'default', signal: ctl.signal,
+      modelTier: 'default', signal: ctl.signal, op: reorg ? 'reorganize' : 'organize',
       onText: ({ text }) => {
         setStep(2);
         const n = (text.match(/"label"\s*:/g) || []).length, u = (text.match(/"heard"\s*:/g) || []).length;
@@ -2448,7 +2473,7 @@ async function factCheck(prop) {
   if (!entries.length) return;
   ctl = new AbortController();
   try {
-    const out = await sample.json(buildCheckPrompt(entries), { modelTier: 'complex', signal: ctl.signal });
+    const out = await sample.json(buildCheckPrompt(entries), { modelTier: 'complex', signal: ctl.signal, op: 'check' });
     ctl = null;
     const flags = arr(out && out.flags).map(f => {
       const d = refs[str(f.ref, 10)]; if (!d) return null;
@@ -2992,7 +3017,6 @@ box.addEventListener('click', e => {
   const t = e.target.closest('[data-objweek]'); if (t) { objWeek = +t.dataset.objweek; renderObjectives(); return; }
   const c = e.target.closest('[data-objcard]'); if (c && N[c.dataset.objcard]) { closeModal(); jump(c.dataset.objcard); openPanel(c.dataset.objcard); }
 });
-$('#open-objectives').onclick = () => { if (mode === 'mine') openObjectives(); else toast('Objectives need your own mesh.'); };
 $('#open-study').onclick = () => { if (mode === 'mine') openStudy(); else toast('The study list needs your own mesh.'); };
 $('#open-compare').onclick = () => openCompare(sel && N[sel] && !N[sel].virtual ? [sel] : []);
 // The first time you open Study Mesh each day, show Today if anything is due.
@@ -3388,7 +3412,7 @@ Reply with only this JSON:
 }
 function parseProposal(out, back, transcript, scope = null) {
   MeshOrganizer.setIdMaker(uid);
-  return MeshOrganizer.parseProposal(pageModel(), out, back, transcript, scope, { palaces: window.__palace ? window.__palace.palaces() : [] });
+  return MeshOrganizer.parseProposal(pageModel(), out, back, transcript, scope, { palaces: window.__palace ? window.__palace.palaces() : [], loBack: scope ? {} : orgLo.back, loText: orgLo.text });
 }
 function flagRow(p, i) {
   const f = p.data;
@@ -3439,10 +3463,10 @@ async function applyProposal(btn) {
     target.facts = target.facts.map(fix);
     arr(target.sections).forEach(sc => { sc.points = sc.points.map(fix); sc.sub.forEach(ss => { ss.points = ss.points.map(fix); }); });
   });
-  const ops = [], created = { concepts: [], links: [], flags: [] }, updated = {}, moved = {}, renamed = {}, retired = { concepts: [], links: [], flags: [] };
+  const ops = [], created = { concepts: [], links: [], flags: [], loLinks: [] }, updated = {}, moved = {}, renamed = {}, retired = { concepts: [], links: [], flags: [] };
   let o = 0;
   for (const c of chosen.values()) {
-    ops.push(['concepts', c.id, { label: c.label, parent: c.parent || null, domain: c.parent ? '' : c.subject, facts: c.facts, kind: c.kind || '', sections: c.sections || [], aliases: c.aliases || [], gaps: c.gaps || [], grounded: true, facet: !!c.facet, said: c.said ? [{ text: c.said, session: sid }] : [], session: sid, implied: c.implied, order: now + o++ }]);
+    ops.push(['concepts', c.id, { label: c.label, parent: c.parent || null, domain: c.parent ? '' : c.subject, facts: c.facts, kind: c.kind || '', discipline: c.discipline || '', sections: c.sections || [], aliases: c.aliases || [], gaps: c.gaps || [], grounded: true, facet: !!c.facet, said: c.said ? [{ text: c.said, session: sid }] : [], session: sid, implied: c.implied, order: now + o++ }]);
     created.concepts.push(c.id);
   }
   // Reorganize: moves, renames, then retire emptied groups.
@@ -3486,6 +3510,7 @@ async function applyProposal(btn) {
     updated[u.id] = { facts: addFacts, ...(patch.sections ? { prevSections: arr(rc.sections) } : {}), ...(patch.gaps ? { prevGaps: arr(rc.gaps) } : {}), ...(patch.aliases ? { prevAliases: arr(rc.aliases) } : {}) };
   }
   for (const p of on.filter(p => p.kind === 'link')) { const l = p.data; if (!alive(l.s) || !alive(l.t) || retiring.has(l.s) || retiring.has(l.t)) continue; ops.push(['links', l.id, { s: l.s, t: l.t, type: l.type, note: l.note, sentence: l.sentence, inferred: l.inferred, session: sid }]); created.links.push(l.id); }
+  ops.push(...MeshOrganizer.loLinkOps(on.filter(p => p.kind === 'lolink').map(p => p.data).filter(l => alive(l.id) && !retiring.has(l.id)), window.__cases ? window.__cases.lomaps() : {}, sid, created));
   let firstFlagNode = null;
   let fixedCount = 0, keptCount = 0;
   proposal.items.forEach((p, i) => {
@@ -3569,6 +3594,10 @@ async function undoSession(sid) {
     const drop = new Set(arr(u.facts));
     ops.push(['concepts', id, { facts: arr(rc.facts).filter(f => !drop.has(f)), said: arr(rc.said).filter(q => q.session !== sid), ...('prevSections' in u ? { sections: arr(u.prevSections) } : {}), ...('prevGaps' in u ? { gaps: arr(u.prevGaps) } : {}), ...('prevAliases' in u ? { aliases: arr(u.prevAliases) } : {}), ...('prevBottomLine' in u ? { bottomLine: u.prevBottomLine } : {}) }, 'update']);
   }
+  // Objective links this session added automatically (ones you confirmed stay).
+  const lm = window.__cases ? window.__cases.lomaps() : {}, byLo = {};
+  arr(created.loLinks).forEach(l => (byLo[l.lo] ||= new Set()).add(l.id));
+  for (const [lo, ids] of Object.entries(byLo)) if (lm[lo]) ops.push(['lomap', lo, { ...lm[lo], cards: arr(lm[lo].cards).filter(c => !(ids.has(c.id) && c.by !== 'you' && c.session === sid)) }]);
   ops.push(['sessions', sid, null, 'delete']);
   await writeMany(ops).then(() => toast(`Removed “${s.title || 'session'}”`)).catch(() => {});
 }
@@ -3602,5 +3631,16 @@ function toast(msg) {
 syncDomainCss([]);
 renderAll();
 addEventListener('resize', () => { if (ORDER.length) { applyState(); fit(false); } });
+// What cases.js (cases, objectives, exam view) uses from here. Getters, because the model is rebuilt.
+window.__meshAPI = {
+  get N() { return N; }, get ORDER() { return ORDER; }, get LINKS() { return LINKS; }, get FLAGS() { return FLAGS; }, get SESSIONS() { return SESSIONS; },
+  get mode() { return mode; }, get meshRef() { return meshRef; }, get sample() { return sample; }, get box() { return box; }, get panelId() { return panelId; },
+  dom, esc, slug, toast, isPhone, quizChunks, quizDue, cardRecall, scheduleCard, startQuiz, askQuestion, writeDoc, writeMany, todayRows, onTodayAction,
+  logActivity, stripPhotos, isSlide, cleanPt, linkify, setView, morning, ERRCOPY, subtree,
+  openBox() { lastFocus = document.activeElement; modal.hidden = false; quiz = null; lastErr = ''; },
+  closeModal,
+  openCard(id) { if (!N[id]) return false; if (lens) closeLens(); if (focusSet) exitIsolate(); jump(id); if (!isPhone()) openPanel(id); return true; },
+  showMap() { if (isPhone()) setView('map'); },
+};
 boot();
 })();

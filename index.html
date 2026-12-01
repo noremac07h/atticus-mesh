@@ -23,7 +23,7 @@ try { var t = localStorage.getItem("atticus-theme"); if (t === "light" || t === 
 <style id="domain-css"></style>
 
 <nav class="tabbar" id="tabbar" aria-label="Main">
-  <button data-tab="home" aria-current="page"><span><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></svg></span>Today<i id="tab-due" hidden></i></button>
+  <button data-tab="home" aria-current="page"><span><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></svg></span>Week<i id="tab-due" hidden></i></button>
   <button data-tab="map"><span><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.2 7.2 15.7 8M7.5 8.4l1 7.2M16.4 10l-5.6 6.4"/></svg></span>Map</button>
   <button data-tab="add" class="tab-add"><span><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
   <button data-tab="palace"><span><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18L12 3.5z"/><path d="M5 9v9M9.7 9v9M14.3 9v9M19 9v9"/><path d="M3 20.5h18"/></svg></span>Palace<i id="tab-pal" hidden></i></button>
@@ -42,11 +42,15 @@ try { var t = localStorage.getItem("atticus-theme"); if (t === "light" || t === 
       Add a study transcript
     </button>
     <section class="home-today" id="home-today" hidden></section>
+    <nav class="nav-group" aria-label="Views">
+      <a class="nav-item" data-route="case" href="#/case"><span>This week's case</span></a>
+      <a class="nav-item" data-route="exam" href="#/exam"><span>Exam view</span></a>
+      <a class="nav-item" data-route="map" href="#/map"><span>Library map</span></a>
+    </nav>
     <nav class="nav-group" aria-label="Study">
       <p class="label">Study</p>
       <button class="nav-item" id="open-today"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Today</span><span class="pal-due" id="today-due" hidden></span></button>
       <button class="nav-item" id="open-palace" title="Your memory palace: scenes, maps and recall"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18L12 3.5z"/><path d="M5 9v9M9.7 9v9M14.3 9v9M19 9v9"/><path d="M3 20.5h18"/></svg><span>Memory palace</span><span class="pal-due" id="pal-due" hidden></span></button>
-      <button class="nav-item" id="open-objectives" title="Your official learning objectives and which cards cover them"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/></svg><span>Objectives</span></button>
       <button class="nav-item" id="open-study"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>Study list</span></button>
       <button class="nav-item" id="open-compare"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M10 4.5v15"/></svg><span>Compare</span></button>
     </nav>
@@ -69,9 +73,11 @@ try { var t = localStorage.getItem("atticus-theme"); if (t === "light" || t === 
     </details>
     <div id="blk-inbox" hidden></div>
     <div id="review" hidden></div>
+    <details class="fold maint" data-fold="maintenance"><summary class="label">Tidy up your notes</summary>
     <div id="blk-clean" hidden></div>
     <div id="blk-tidy" hidden></div>
     <div id="blk-organize" hidden></div>
+    </details>
     <details class="history fold" id="blk-history" data-fold="history">
       <summary class="label">Transcript history <span id="hist-count"></span></summary>
       <p class="muted-note hist-help">Every transcript or reorganize you save is listed here. Undo removes everything that one added or moved, and leaves the rest of your notes alone.</p>
@@ -130,6 +136,7 @@ try { var t = localStorage.getItem("atticus-theme"); if (t === "light" || t === 
 </div>
 
 <script src="mesh.js"></script>
+<script src="cases.js"></script>
 
 <!-- ================= Memory palace (merged from Memory Palace Log) ================= -->
 <div id="palace-host" hidden></div>

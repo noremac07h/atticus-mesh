@@ -296,7 +296,7 @@
           ? new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); })
           : b));
       }
-      await write(path, () => ({ status: "pending", prompt: String(prompt), tier: opts.modelTier || "default", images, at: new Date().toISOString() }));
+      await write(path, () => ({ status: "pending", op: String(opts.op || "other").slice(0, 20), prompt: String(prompt), tier: opts.modelTier || "default", images, at: new Date().toISOString() }));
       const started = Date.now();
       // Wake on the live update for this doc, an abort, or every 5 s to check directly.
       let wake = null;
