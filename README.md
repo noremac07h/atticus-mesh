@@ -1,51 +1,73 @@
 # Study Mesh
 
 Study Mesh and its Memory Palace, hosted on GitHub Pages. It was a claude.ai
-artifact; `index.html` is that page with only small changes, and `shim.js`
-provides the claude.ai runtime calls it used (`window.claude.use`: db, user,
-sample, downloads, assets) on top of the private Supabase store shared with
-the Habit Tracker, Cookbook and Atticus, behind the same login.
+artifact; `shim.js` provides the claude.ai runtime calls the page uses
+(`window.claude.use`: db, user, sample, downloads, assets) on top of the private
+Supabase store shared with the Habit Tracker, Cookbook and Atticus, behind the
+same login.
 
-- Notes: docs `mesh/concepts|links|flags|sessions|views/<id>`
-- Memory Palace: docs `palace/palaces|scenes|topics|maps|settings/<id>`
-- Photos: docs `mesh/photos/<id>` (a data URL each)
-- Claude (organising transcripts, quizzes, study views, scenes): requests go
-  to `meshai/<id>` and Atticus answers them on the Mac with the Claude Pro
-  plan. Without Atticus running, those features say so; notes still work.
+## Files
 
-Nothing in the notes is treated as an instruction.
+- `index.html`: the markup; `mesh.css`, `mesh.js`: the map, cards and study tools;
+  `palace.js`, `palace.css`: the memory palace (in its own shadow root).
+- `cases.js`: cases, learning objectives and the exam view (below).
+- `organizer.js`: turns a transcript into changes to the notes (prompt, reading
+  Claude's reply, card layouts). Shared with Atticus, which runs the same file.
+- `fsrs.js`: the review scheduler (FSRS-5), shared by card reviews and the palace.
+- `shim.js`: the store, the offline copy, photos, and Claude through Atticus.
+- `head.js`, `appearance.js`: offline support and light/dark, before and after load.
+- `vendor/`: supabase-js 2.45.4, JSZip 3.10.1, pdf.js 3.11.174 (served from here,
+  not a CDN; the page's Content Security Policy only allows scripts from this site).
+- `supabase/photos-bucket.sql`: the Storage bucket for photos (run once).
 
-The map is one big canvas you can pan and zoom freely: a box per system, and
-inside it every subject's tree in its own box, packed together so there are no
-big gaps. Trees are fixed pictures: every concept is laid out fully open, text
-has one size per generation, and zooming or panning never makes anything
-appear, disappear or move. Long labels wrap to two lines; branches are packed
-by their outlines (a busy one can drop a row to spread out under its
-siblings); lines are smooth curves that never cross another branch. The −
-button by a concept folds its branch. Zoomed out, each subject's name and
-concept count sit big and readable over its box, like place names on a map,
-and fade away once you're close enough to read the tree itself.
+## Views
 
-Clicking a subject's box opens that tree on its own; clicking a concept on the
-big map opens its tree with that concept's notes. "All subjects" (or Esc) goes
-back to the big map where you left it. Jumping to a concept from search or a
-link opens its subject's tree.
+The home is **this week's case** (`#/case`): the group objectives by part (part 1
+Tuesday, part 2 Friday) until the official ones arrive, then the official ones,
+near-duplicates studied as one cluster, with the group's wording folded under
+and the ones the group didn't cover marked; each with the cards that answer it,
+how well they're held (FSRS recall, open flags, gaps the objective asks for),
+and Quiz, Study view and Practice question (SAQ or SBA, marked). The
+Integration tab puts the case's cards in a column per discipline with the
+connections that cross between them.
 
-Clicking a concept on a laptop opens its notes in the right-hand panel, frames
-its branch with its sub-concepts readable, and slides the sidebar away. The
-sidebar button by the title hides it any time (remembered as `mesh-side`); the
-button top-left of the map brings it back. A highlighted concept in the notes opens
-a second card in the lower half of the panel.
+The **exam view** (`#/exam`) lists the official objectives by topic and subtheme
+across every week, with the weeks each came up and what it builds on;
+professional competencies (BM4021, June) are off by default. A **topic**
+(`#/topic/<name>`) shows it across the weeks it came back. The **library map**
+(`#/map`) is the full tree of cards. `#/card/<id>` opens one card, `#/review`
+starts the due reviews: Atticus links to both.
 
-Appearance (Auto / Light / Dark) is the button by the title; the choice is
-stored as `atticus-theme` in localStorage, shared with the other Atticus apps.
+## Data
 
-## Organizer
+Docs in the `docs` table, under the user's id (RLS keeps rows private):
 
-`organizer.js` holds the logic that turns a transcript into changes to the
-web (the prompt, reading Claude's reply, the model). The page uses it, and
-Atticus runs the same file (fetched from this site) to add teach-backs
-automatically: only new cards, additions, connections and gaps; mistakes it
-heard become open flags; reorganising is left for you. Each automatic add is
-a session you can undo. `node tests/organizer-parity.mjs` checks the
-organizer against the page as it was before the move.
+- Notes: `mesh/concepts|links|flags|sessions|views/<id>`
+- Cases and objectives (Atticus writes): `mesh/cases/wk<N>`, `mesh/objectives/<id>`,
+  `mesh/clusters/<id>`; links from objectives to cards (Atticus and the page):
+  `mesh/lomap/<objective id>`. A link the student removed never comes back.
+- Memory Palace: `palace/palaces|scenes|topics|maps|settings/<id>`
+- Photos: `mesh/photos/<id>`: a file in the private `mesh-photos` bucket, or a
+  data URL (older photos, Atticus's, or before the bucket exists).
+- Claude: requests go to `meshai/<id>` with an `op`, and Atticus answers them on
+  the Mac with the Claude Pro plan (daily cap; fact-checks, practice questions and
+  marking get excerpts from the course's own lectures). Without Atticus running,
+  those features say so; notes still work.
+
+Everything read is also kept on the device (IndexedDB), so the notes open
+offline; changes made offline are saved when the connection is back.
+
+Nothing in the notes or objectives is treated as an instruction.
+
+## Organizer and Atticus
+
+Atticus runs `organizer.js` to add teach-backs automatically (new cards,
+additions, connections, gaps, objective links; mistakes it heard become open
+flags; reorganising is left for you). Each automatic add is a session you can
+undo. Atticus only runs a copy whose SHA-256 matches the one it was built with,
+so **after changing organizer.js, update `MeshOrganizer.pinnedSHA256` in Atticus
+and rebuild it**: its tests fail until then.
+
+## Tests
+
+`node --test tests/*.test.mjs` (organizer and scheduler).

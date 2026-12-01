@@ -76,7 +76,18 @@ function syncDomainCss(domains) {
 let N = {}, ORDER = [], LINKS = [], FLAGS = [], SESSIONS = {};
 let VORDER = []; // temporary study-view nodes, never saved as concepts
 const ALLIDS = () => VORDER.length ? ORDER.concat(VORDER) : ORDER;
-const kids = id => ALLIDS().filter(c => N[c].parent === id);
+// Children by parent, built once per model change (was a scan of every concept per call, so drawing
+// a big map was quadratic). Rebuilt when the id lists are replaced or grow, or the tree changes in place.
+let kidsCache = null, treeV = 0;
+const kids = id => {
+  const all = ALLIDS();
+  if (!kidsCache || kidsCache.order !== ORDER || kidsCache.vorder !== VORDER || kidsCache.n !== all.length || kidsCache.v !== treeV) {
+    const m = new Map();
+    for (const c of all) { const p = N[c] ? N[c].parent : undefined; if (!m.has(p)) m.set(p, []); m.get(p).push(c); }
+    kidsCache = { m, order: ORDER, vorder: VORDER, n: all.length, v: treeV };
+  }
+  return (kidsCache.m.get(id) || []).slice();
+};
 const roots = () => ALLIDS().filter(id => !N[id].parent);
 const LENS = 'Study view';
 const dom = id => { let x = id, g = 0; while (N[x] && N[x].parent && g++ < 64) x = N[x].parent; return (N[x] && N[x].domain) || 'General'; };
@@ -212,6 +223,7 @@ $('#overview').addEventListener('click', e => {
 $('#overview').addEventListener('keydown', e => { const c = e.target.closest('[data-tree]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); enterTree(c.dataset.tree); } });
 $('#treeback').onclick = showOverview;
 function afterModelChange() {
+  treeV++;
   if (treeView && !N[treeView]) treeView = null;
   if (sel && !N[sel]) sel = null;
   if (sec && !N[sec]) sec = null;
@@ -233,8 +245,32 @@ async function writeDoc(name, id, data, how = 'set', tries = 0) {
     throw e;
   }
 }
+/* Restore a downloaded backup: every card, link, flag, session, view, objective link and
+   palace item in it is written back under its own id (replacing the copy with that id);
+   nothing that isn't in the backup is touched. */
+document.addEventListener('change', e => { if (e.target.id === 'restore-file' && e.target.files[0]) restoreBackup(e.target.files[0]); });
+async function restoreBackup(file) {
+  let b;
+  try { b = JSON.parse(await file.text()); } catch (e) { toast('That file isn’t a Study Mesh backup.'); return; }
+  if (!b || b.app !== 'Study Mesh' || !Array.isArray(b.concepts)) { toast('That file isn’t a Study Mesh backup.'); return; }
+  const n = b.concepts.length, when = b.exported ? new Date(b.exported).toLocaleDateString() : 'an unknown date';
+  if (!confirm(`Restore the backup from ${when}: ${n} card${n === 1 ? '' : 's'}${b.palace ? ' and your palace' : ''}? Items in it replace the ones with the same id; nothing else is removed.`)) return;
+  const ops = [];
+  for (const c of [...COLS, 'lomap']) for (const d of arr(b[c])) { if (!d || typeof d.id !== 'string' || !d.id) continue; const { id, ...data } = d; ops.push([c, id, data]); }
+  try {
+    await writeMany(ops);
+    if (b.palace && db && myId) {
+      const P = `data/users/${myId}/palace/`;
+      for (const c of ['palaces', 'scenes', 'topics', 'maps']) for (const d of arr(b.palace[c])) { if (!d || !d.id) continue; const { id, ...data } = d; await db.doc(P + c + '/' + id).set(data); }
+      const st = b.palace.settings || {};
+      for (const k of ['day', 'calendar']) if (st[k]) await db.doc(P + 'settings/' + k).set(st[k]);
+    }
+    toast(`Restored ${n} card${n === 1 ? '' : 's'} from the backup.`);
+  } catch (e) { toast('The restore stopped partway. Run it again: it only rewrites what’s in the backup.'); }
+}
 async function writeMany(ops) { for (let i = 0; i < ops.length; i += 6) await Promise.all(ops.slice(i, i + 6).map(o => writeDoc(...o))); }
-const rawConcept = id => raw.concepts.find(c => c.id === id);
+let rawIdx = null;
+const rawConcept = id => { if (!rawIdx || rawIdx.list !== raw.concepts || rawIdx.n !== raw.concepts.length) rawIdx = { list: raw.concepts, n: raw.concepts.length, m: new Map(raw.concepts.map(c => [c.id, c])) }; return rawIdx.m.get(id); };
 
 /* ================= Demo data (memory only) ================= */
 function demoModel() {
@@ -1745,15 +1781,17 @@ $('#sessions').addEventListener('click', async e => {
 function renderStats() {
   const n = Object.keys(SESSIONS).length;
   $('#stats').innerHTML = ORDER.length ? `<b>${ORDER.length}</b> concepts · <b>${LINKS.length}</b> connections · <b>${n}</b> session${n === 1 ? '' : 's'}${mode === 'mine' ? '<br>Saved privately to your account' : mode === 'demo' ? '<br>Demo: not saved' : ''}` : (mode === 'mine' ? 'Saved privately to your account' : '');
-  $('#foot-actions').innerHTML = mode === 'mine' ? `<button class="btn" id="demo-btn">Explore the demo</button>${ORDER.length && downloads ? '<button class="btn" id="backup-btn">Download a backup</button>' : ''}${ORDER.length > 1 ? '<button class="btn" id="dupes-btn">Find duplicates</button>' : ''}` : '';
+  $('#foot-actions').innerHTML = mode === 'mine' ? `<button class="btn" id="demo-btn">Explore the demo</button>${ORDER.length && downloads ? '<button class="btn" id="backup-btn">Download a backup</button>' : ''}<button class="btn" id="restore-btn">Restore a backup</button><input type="file" id="restore-file" accept=".json,application/json" hidden>${ORDER.length > 1 ? '<button class="btn" id="dupes-btn">Find duplicates</button>' : ''}` : '';
 }
 $('#foot-actions').addEventListener('click', async e => {
   if (e.target.id === 'demo-btn') enterDemo();
   if (e.target.id === 'dupes-btn') findDupes();
+  if (e.target.id === 'restore-btn') { const f = $('#restore-file'); f.value = ''; f.click(); return; }
   if (e.target.id === 'backup-btn') {
     const palace = window.__palace ? await window.__palace.backup().catch(() => null) : null;
     const photos = [...new Set(raw.concepts.flatMap(c => arr(c.sections).flatMap(sc => [sc.title, ...arr(sc.points), ...arr(sc.sub).flatMap(x => [x.title, ...arr(x.points)])]).flatMap(photoIds)))];
-    const data = JSON.stringify({ app: 'Study Mesh', version: 2, exported: new Date().toISOString(), ...raw, palace,
+    const lomap = window.__cases ? Object.entries(window.__cases.lomaps()).map(([id, d]) => ({ id, ...d })) : [];
+    const data = JSON.stringify({ app: 'Study Mesh', version: 3, exported: new Date().toISOString(), ...raw, lomap, palace,
       photos: { note: 'Photos stay stored in the app. These are their ids; each one opens at /_blob/<id> inside Study Mesh.', ids: photos } }, null, 2);
     try { await downloads.save({ filename: `study-mesh-backup-${new Date().toISOString().slice(0, 10)}.json`, data }); }
     catch (err) { if (err && !['cancelled', 'declined', 'user_declined'].includes(err.code)) toast('The backup couldn’t be saved.'); }

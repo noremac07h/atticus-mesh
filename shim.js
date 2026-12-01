@@ -59,6 +59,7 @@
       uid = session.user.id;
       startLive();
       startPresence();
+      flush();
       return uid;
     })();
     return ready;
@@ -73,23 +74,91 @@
   const parentOf = path => path.slice(0, path.lastIndexOf("/"));
   const idOf = path => path.slice(path.lastIndexOf("/") + 1);
 
+  /* ---------- Offline copy (IndexedDB) ----------
+     Every doc read or written is also kept on this device, so the notes open
+     without a connection; changes made offline wait in a queue and are saved
+     when the connection is back (each replaces the doc as it was changed here). */
+  const KEEP = path => !/^(meshai|relay)\//.test(path);
+  const offlineErr = e => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|internet connection/i.test(String((e && (e.message || e)) || ""));
+  const IDB = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open("studymesh", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("docs"); r.result.createObjectStore("queue", { autoIncrement: true }); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }).catch(() => null));
+    const done = t => new Promise(res => { t.oncomplete = () => res(true); t.onerror = t.onabort = () => res(false); });
+    const key = path => uid + "|" + path;
+    return {
+      async put(path, v) { const db = await open(); if (!db || !KEEP(path)) return; const t = db.transaction("docs", "readwrite"); t.objectStore("docs").put(v, key(path)); return done(t); },
+      async del(path) { const db = await open(); if (!db) return; const t = db.transaction("docs", "readwrite"); t.objectStore("docs").delete(key(path)); return done(t); },
+      async get(path) { const db = await open(); if (!db) return undefined; return new Promise(res => { const r = db.transaction("docs").objectStore("docs").get(key(path)); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }); },
+      async coll(coll) {
+        const db = await open(); if (!db) return null;
+        const lo = key(coll + "/"), out = [];
+        return new Promise(res => {
+          const r = db.transaction("docs").objectStore("docs").openCursor(IDBKeyRange.bound(lo, lo + "\uffff"));
+          r.onsuccess = () => { const c = r.result; if (!c) return res(out); const path = c.key.slice(uid.length + 1); if (parentOf(path) === coll) out.push([path, c.value]); c.continue(); };
+          r.onerror = () => res(null);
+        });
+      },
+      async replaceColl(coll, rows) {
+        const db = await open(); if (!db || !KEEP(coll + "/")) return;
+        const lo = key(coll + "/"), t = db.transaction("docs", "readwrite"), st = t.objectStore("docs"), keep = new Set(rows.map(r => key(r.path)));
+        const r = st.openCursor(IDBKeyRange.bound(lo, lo + "\uffff"));
+        r.onsuccess = () => { const c = r.result; if (!c) { rows.forEach(x => st.put({ data: x.data, version: x.version || 1 }, key(x.path))); return; } if (!keep.has(c.key) && parentOf(c.key.slice(uid.length + 1)) === coll) c.delete(); c.continue(); };
+        return done(t);
+      },
+      async queue(op) { const db = await open(); if (!db) return false; const t = db.transaction("queue", "readwrite"); t.objectStore("queue").add({ uid, ...op }); return done(t); },
+      async queued() {
+        const db = await open(); if (!db) return [];
+        return new Promise(res => { const out = [], r = db.transaction("queue").objectStore("queue").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return res(out); if (c.value.uid === uid) out.push([c.key, c.value]); c.continue(); }; r.onerror = () => res([]); });
+      },
+      async unqueue(k) { const db = await open(); if (!db) return; const t = db.transaction("queue", "readwrite"); t.objectStore("queue").delete(k); return done(t); },
+    };
+  })();
+  let offline = false, pendingSaves = 0;
+  function showOffline() {
+    let el = document.getElementById("sm-offline");
+    const on = offline || pendingSaves > 0;
+    if (!on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "sm-offline"; el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;left:12px;bottom:calc(70px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--flag-bg,#fcefd9);color:var(--flag,#b45309);border-radius:999px;padding:5px 12px;font:500 12.5px var(--f-body,system-ui);box-shadow:var(--shadow,0 4px 14px rgba(0,0,0,.15))";
+      document.body.appendChild(el); }
+    el.textContent = offline ? (pendingSaves ? `Offline: ${pendingSaves} change${pendingSaves === 1 ? "" : "s"} will save when you're back online` : "Offline: showing the copy on this device") : `Saving ${pendingSaves} change${pendingSaves === 1 ? "" : "s"} made offline…`;
+  }
+
   async function loadCollection(coll) {
     const prefix = coll + "/";
     let from = 0;
-    const step = 1000;
-    for (;;) {
-      const r = await sb.from("docs").select("path,data,version").like("path", prefix + "%").range(from, from + step - 1);
-      if (r.error) throw err("unavailable", r.error.message);
-      for (const row of r.data) if (parentOf(row.path) === coll) cache.set(row.path, { data: row.data, version: row.version || 1 });
-      if (r.data.length < step) break;
-      from += step;
+    const step = 1000, rows = [];
+    try {
+      for (;;) {
+        const r = await sb.from("docs").select("path,data,version").like("path", prefix + "%").range(from, from + step - 1);
+        if (r.error) throw err("unavailable", r.error.message);
+        for (const row of r.data) if (parentOf(row.path) === coll) { cache.set(row.path, { data: row.data, version: row.version || 1 }); rows.push(row); }
+        if (r.data.length < step) break;
+        from += step;
+      }
+      IDB.replaceColl(coll, rows).catch(() => {});
+    } catch (e) {
+      const saved = offlineErr(e) ? await IDB.coll(coll) : null;
+      if (!saved) throw e;
+      for (const [path, v] of saved) if (!cache.has(path)) cache.set(path, v);
+      offline = true; showOffline();
     }
     loadedColls.add(coll);
   }
   async function loadDoc(path) {
     const r = await sb.from("docs").select("data,version").eq("path", path).maybeSingle();
-    if (r.error) throw err("unavailable", r.error.message);
-    if (r.data) cache.set(path, { data: r.data.data, version: r.data.version || 1 }); else cache.delete(path);
+    if (r.error) {
+      const v = offlineErr(r.error) && KEEP(path) ? await IDB.get(path) : undefined;
+      if (v === undefined && !(offlineErr(r.error) && KEEP(path))) throw err("unavailable", r.error.message);
+      if (v) cache.set(path, v);
+      offline = true; showOffline(); return;
+    }
+    if (r.data) { cache.set(path, { data: r.data.data, version: r.data.version || 1 }); IDB.put(path, cache.get(path)).catch(() => {}); }
+    else { cache.delete(path); IDB.del(path).catch(() => {}); }
   }
 
   function collSnapshot(coll) {
@@ -107,8 +176,39 @@
     (docWatchers.get(path) || []).forEach(fn => fn());
   }
 
+  /* A write: straight to the store, or, without a connection, onto this
+     device and into the queue (meshai/relay requests need the network). */
+  async function write(path, fn) {
+    try { return await netWrite(path, fn); }
+    catch (e) {
+      if (!offlineErr(e) || !KEEP(path)) throw e;
+      const cur = cache.get(path), data = fn(cur ? clone(cur.data) : null);
+      if (data === undefined) { cache.delete(path); IDB.del(path).catch(() => {}); await IDB.queue({ path, del: true }); }
+      else { cache.set(path, { data, version: cur ? cur.version : 1 }); IDB.put(path, cache.get(path)).catch(() => {}); await IDB.queue({ path, data }); }
+      offline = true; pendingSaves++; showOffline(); changed(path);
+    }
+  }
+  let flushing = false;
+  async function flush() {
+    if (flushing || !uid) return; flushing = true;
+    try {
+      const q = await IDB.queued(); pendingSaves = q.length;
+      for (const [k, op] of q) {
+        try { await netWrite(op.path, () => op.del ? undefined : clone(op.data)); await IDB.unqueue(k); pendingSaves--; }
+        catch (e) { if (offlineErr(e)) { offline = true; break; } await IDB.unqueue(k); pendingSaves--; }
+      }
+      if (!pendingSaves && navigator.onLine) {
+        const wasOffline = offline; offline = false;
+        if (wasOffline) for (const coll of [...loadedColls]) loadCollection(coll).then(() => (collWatchers.get(coll) || []).forEach(fn => fn())).catch(() => {});
+      }
+    } finally { flushing = false; showOffline(); }
+  }
+  addEventListener("online", () => flush());
+  addEventListener("offline", () => { offline = true; showOffline(); });
+  setInterval(() => { if (navigator.onLine && (offline || pendingSaves)) flush(); }, 30000);
+
   /* Write with the same optimistic versioning Atticus and the Cookbook use. */
-  async function write(path, fn, tries = 0) {
+  async function netWrite(path, fn, tries = 0) {
     const res = await sb.from("docs").select("data,version").eq("path", path).maybeSingle();
     if (res.error) throw err("unavailable", res.error.message);
     const row = res.data;
@@ -117,15 +217,16 @@
       if (!row) return;
       const d = await sb.from("docs").delete().eq("path", path).select("path");
       if (d.error) throw err("unavailable", d.error.message);
-      cache.delete(path); changed(path); return;
+      cache.delete(path); IDB.del(path).catch(() => {}); changed(path); return;
     }
     const w = row
       ? await sb.from("docs").update({ data, version: (row.version || 1) + 1 }).eq("path", path).eq("version", row.version || 1).select("path,version")
       : await sb.from("docs").insert({ user_id: uid, path, data, version: 1 }).select("path,version");
     const lost = w.error ? (!row && w.error.code === "23505") : (!w.data || !w.data.length);
     if (w.error && !lost) throw err(/quota|too large/i.test(w.error.message) ? "quota_exceeded" : "unavailable", w.error.message);
-    if (lost) { if (tries >= 4) throw err("unavailable", "kept changing"); return write(path, fn, tries + 1); }
+    if (lost) { if (tries >= 4) throw err("unavailable", "kept changing"); return netWrite(path, fn, tries + 1); }
     cache.set(path, { data, version: w.data[0].version || 1 });
+    IDB.put(path, cache.get(path)).catch(() => {});
     changed(path);
   }
 
@@ -137,8 +238,8 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "user_id=eq." + uid }, p => {
         const path = (p.new && p.new.path) || (p.old && p.old.path);
         if (!path || !/^(mesh|palace|meshai)\//.test(path)) return;
-        if (p.eventType === "DELETE") cache.delete(path);
-        else cache.set(path, { data: p.new.data, version: p.new.version || 1 });
+        if (p.eventType === "DELETE") { cache.delete(path); IDB.del(path).catch(() => {}); }
+        else { cache.set(path, { data: p.new.data, version: p.new.version || 1 }); IDB.put(path, cache.get(path)).catch(() => {}); }
         changed(path);
       }).subscribe();
   }
@@ -201,18 +302,27 @@
   }
   const db = { doc: docRef, collection: collRef };
 
-  /* ---------- Photos: docs "mesh/photos/<id>" holding a data URL ----------
-     Each photo is read only when something shows or fetches it (not all at
-     start), and every upload is shrunk first (long side 1800 px, WebP). */
-  const PHOTO_PATH = "mesh/photos";
+  /* ---------- Photos ----------
+     Each photo has a doc "mesh/photos/<id>": { storage: "<uid>/<id>.webp" }
+     for a file in the private "mesh-photos" Storage bucket, or (older photos,
+     Atticus's, and whenever the bucket isn't set up) { url: <data URL> }.
+     Each is read only when something shows or fetches it, and every upload
+     is shrunk first (long side 1800 px, WebP). */
+  const PHOTO_PATH = "mesh/photos", BUCKET = "mesh-photos";
+  async function photoURL(doc) {
+    if (!doc) return null;
+    if (doc.url) return doc.url;
+    if (doc.storage) { const r = await sb.storage.from(BUCKET).download(doc.storage); return r.error || !r.data ? null : URL.createObjectURL(r.data); }
+    return null;
+  }
   const photos = {};                 // id -> data URL
   const photoLoads = {};             // id -> Promise<data URL | null>
   const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
   const blobId = u => { const m = /\/_blob\/([0-9a-f]{32})/.exec(String(u)); return m ? m[1] : null; };
   function photoData(id) {
     if (photos[id]) return Promise.resolve(photos[id]);
-    if (!photoLoads[id]) photoLoads[id] = connect().then(() => loadDoc(PHOTO_PATH + "/" + id)).then(() => {
-      const v = cache.get(PHOTO_PATH + "/" + id), url = v && v.data && v.data.url;
+    if (!photoLoads[id]) photoLoads[id] = connect().then(() => loadDoc(PHOTO_PATH + "/" + id)).then(async () => {
+      const v = cache.get(PHOTO_PATH + "/" + id), url = await photoURL(v && v.data);
       if (url) {
         photos[id] = url;
         document.querySelectorAll(`img[data-photo="${id}"]`).forEach(img => { img.src = url; });
@@ -256,13 +366,27 @@
     async upload(original) {
       await connect();
       const blob = await shrink(original);
-      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-      await write(PHOTO_PATH + "/" + id, () => ({ url, type: blob.type || "image/webp", size: blob.size, at: new Date().toISOString() }));
-      photos[id] = url;
+      const meta = { type: blob.type || "image/webp", size: blob.size, at: new Date().toISOString() };
+      const ext = (meta.type.split("/")[1] || "webp").replace(/[^a-z0-9]/g, "");
+      const file = `${uid}/${id}.${ext}`;
+      const up = navigator.onLine ? await sb.storage.from(BUCKET).upload(file, blob, { contentType: meta.type, upsert: false }).catch(e => ({ error: e })) : { error: true };
+      if (!up.error) {
+        await write(PHOTO_PATH + "/" + id, () => ({ storage: file, ...meta }));
+        photos[id] = URL.createObjectURL(blob);
+      } else { // no bucket yet, or offline: kept in the doc as before
+        const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+        await write(PHOTO_PATH + "/" + id, () => ({ url, ...meta }));
+        photos[id] = url;
+      }
       return { id, url: "/_blob/" + id };
     },
-    async delete(id) { await connect(); await write(PHOTO_PATH + "/" + id, () => undefined); delete photos[id]; delete photoLoads[id]; }
+    async delete(id) {
+      await connect();
+      const v = cache.get(PHOTO_PATH + "/" + id);
+      if (v && v.data && v.data.storage) await sb.storage.from(BUCKET).remove([v.data.storage]).catch(() => {});
+      await write(PHOTO_PATH + "/" + id, () => undefined); delete photos[id]; delete photoLoads[id];
+    }
   };
 
   /* ---------- Downloads ---------- */
