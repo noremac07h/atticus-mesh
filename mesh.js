@@ -2478,7 +2478,6 @@ function openReorg(id) {
 }
 /* ================= Study tools: quiz, today, study list, compare ================= */
 const DAY = 864e5;
-const INTERVALS = [1, 3, 7, 14, 30, 60, 120, 240]; // days between clean reviews
 const morning = days => { const d = new Date(Date.now() + days * DAY); d.setHours(5, 0, 0, 0); return d.toISOString(); };
 function whenDays(iso) {
   if (!iso) return '';
@@ -2507,6 +2506,29 @@ const quizDue = () => ORDER.filter(id => N[id].quiz && N[id].quiz.due && new Dat
 const qSig = chunks => { let h = 5381; const t = chunks.map(c => c.key + c.points.join('|')).join('#'); for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
 const defaultQ = (id, c) => `${N[id].label}: ${c.sub ? `${c.sub} (${c.sec.toLowerCase()})` : c.sec}. What do you remember?`;
 
+// ----- Scheduling (FSRS, fsrs.js) -----
+// Each quiz part (a section or subheading) has its own memory state in quiz.items[key]; the card is due
+// when its earliest part is. Cards reviewed on the old fixed ladder carry on from their step.
+const atMorning = iso => { const d = new Date(iso); if (+d - Date.now() < 20 * 3600e3) return d.toISOString(); d.setHours(5, 0, 0, 0); return d.toISOString(); };
+function scheduleCard(id, graded, now, histEntry) {
+  const old = N[id].quiz || { hist: [] }, items = { ...(old.items || {}) };
+  for (const { key, grade } of graded) {
+    const prev = items[key] || (old.step ? MeshFSRS.fromLadder(old.step, old.last, old.due) : null);
+    items[key] = MeshFSRS.review(prev, grade, now);
+  }
+  const live = new Set(quizChunks(id).map(c => c.key));
+  for (const k of Object.keys(items)) if (!live.has(k)) delete items[k];
+  const dues = Object.values(items).map(x => x.due).sort();
+  const due = atMorning(dues[0] || morning(1));
+  const hist = histEntry ? [...arr(old.hist), histEntry].slice(-30) : arr(old.hist);
+  return { due, last: now, items, hist, v: 2 };
+}
+// How well a card is held now: the weakest part's recall chance (0 when never quizzed).
+function cardRecall(id) {
+  const q = N[id] && N[id].quiz; if (!q) return 0;
+  const its = Object.values(q.items || {}); if (!its.length) return q.step ? MeshFSRS.retrievability(MeshFSRS.fromLadder(q.step, q.last, q.due)) : 0;
+  return Math.min(...its.map(x => MeshFSRS.retrievability(x)));
+}
 // ----- Quiz -----
 let quiz = null;
 async function startQuiz(ids, title) {
@@ -2548,11 +2570,10 @@ async function quizDone() {
   for (const id of q.ids) {
     const mine = q.items.filter(it => it.id === id); if (!mine.length || !N[id]) continue;
     const lines = q.missed[id] || [], parts = new Set(lines.map(l => l.key)).size, done = mine.filter(it => !it.skipped).length; if (!done) continue;
-    const old = N[id].quiz || { step: 0, hist: [] }, clean = !lines.length;
-    const step = clean ? Math.min((old.step || 0) + 1, INTERVALS.length) : Math.max(0, (old.step || 0) - 1);
-    const due = morning(clean ? INTERVALS[step - 1] : 1);
-    const quizDoc = { step, due, last: now, hist: [...arr(old.hist), { at: now, parts: done, missedParts: parts, lines: lines.map(l => l.text) }].slice(-30) };
+    const quizDoc = scheduleCard(id, mine.filter(it => !it.skipped).map(it => ({ key: it.key, grade: MeshFSRS.gradeFromMisses(lines.filter(l => l.key === it.key).length, it.points.length) })), now,
+      { at: now, parts: done, missedParts: parts, lines: lines.map(l => l.text) });
     ops.push(['concepts', id, { quiz: quizDoc }, 'update']); N[id].quiz = quizDoc;
+    const due = quizDoc.due;
     rows.push({ id, done, parts, due });
   }
   if (ops.length) writeMany(ops).catch(() => toast('Your quiz results couldn’t be saved.'));
@@ -2563,7 +2584,7 @@ async function quizDone() {
   box.innerHTML = `<h2 id="m-title">🧠 Quiz done</h2>
     <ul class="qz-res">${rows.map(r => `<li><b>${esc(N[r.id].label)}</b><span>${r.parts ? `${r.done - r.parts} of ${r.done} parts solid` : `All ${r.done} parts solid`} · next review ${esc(whenDays(r.due))}</span></li>`).join('')}</ul>
     ${missedAll.length ? `<p class="label">What you missed</p><ul class="qz-ans missed">${missedAll.slice(0, 20).map(m => `<li>${linkify(m.text, m.id, 'none')} <span class="muted-note">(${esc(N[m.id].label)})</span></li>`).join('')}</ul>` : '<p class="sub">Nothing missed. Nice.</p>'}
-    <div class="m-foot"><span class="note">Missed cards come back tomorrow; clean ones are spaced further out each time.</span>${missedAll.length ? '<button class="btn" data-q="again">Quiz the missed parts again</button>' : ''}<button class="btn-accept" data-q="close">Done</button></div>`;
+    <div class="m-foot"><span class="note">Missed parts come back tomorrow; parts you know are spaced further out each time.</span>${missedAll.length ? '<button class="btn" data-q="again">Quiz the missed parts again</button>' : ''}<button class="btn-accept" data-q="close">Done</button></div>`;
   q.finished = missedAll;
 }
 box.addEventListener('change', e => {

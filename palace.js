@@ -154,18 +154,17 @@ function schedule(next, now) {
   if (next >= 6) { const d = at(now, day.start); d.setDate(d.getDate() + [30, 60, 120][Math.min(next - 6, 2)]); return { due: d }; }
   return { due: null };
 }
-// Adaptive spacing for the long gaps (from the 3-day step on): two clean recalls in a row
-// stretch the next gap by half (up to 180 days); a recall with misses shortens it (at least a day).
-// Kept at the same time of day. The early steps (20 min, 3 h, next morning) stay fixed.
-function adaptDue(r, next, reviews, missedNow, now) {
-  if (!r || !r.due || next < 4) return r;
-  const recent = (reviews || []).filter(x => !x.retry && !x.check).slice(-2);
-  const f = missedNow ? 0.6 : recent.length === 2 && recent.every(x => x.ok) ? 1.5 : 1;
-  if (f === 1) return r;
-  const base = new Date(r.due), gap = +base - +now;
-  const due = new Date(+now + Math.max(864e5, Math.min(gap * f, 180 * 864e5)));
-  due.setHours(base.getHours(), base.getMinutes(), 0, 0);
-  return { ...r, due };
+// The long gaps (from the 3-day step on) follow FSRS (fsrs.js), the same scheduler as the card
+// reviews: each topic keeps a memory state, graded by how much of it was missed this time
+// (nothing: Good; up to a third: Hard; more: Again). The early steps (20 min, 3 h, next
+// morning) stay fixed, as the method sets them. Recalls land at the start of the day.
+function adaptDue(r, next, reviews, missed, total, now, fsrs) {
+  if (!r || !r.due || next < 4 || !window.MeshFSRS) return r;
+  if (next === 4 && !fsrs) return { ...r, fsrs: { s: 3, d: 5, last: now.toISOString(), due: r.due.toISOString(), reps: 1, lapses: 0 } };
+  const prev = fsrs || { s: Math.max(1, (+r.due - +now) / 864e5), d: 5, last: now.toISOString() };
+  const state = MeshFSRS.review(prev, MeshFSRS.gradeFromMisses(missed, total), now, { maxDays: 180 });
+  const due = new Date(state.due); due.setHours(0, mins(day.start), 0, 0);
+  return { ...r, due, fsrs: state };
 }
 function when(iso) {
   if (!iso) return "Memorized";
@@ -1848,8 +1847,8 @@ async function gradeRecall(blank = false) {
     const step = doc.step || 0, all = missed.length >= u.scenes.length;
     // A morning recall that stood in for the 3-hour one also covers the next-morning recall.
     const next = all ? step : step === 2 && doc.merged ? 4 : step >= 6 && missed.length ? 6 : step + 1;
-    const r = all ? { due: new Date(in15), merged: doc.merged } : adaptDue(schedule(next, now), next, reviews, missed.length > 0, now);
-    upd = { ...data, step: next, due: r.due ? r.due.toISOString() : null, merged: !!r.merged, reviews };
+    const r = all ? { due: new Date(in15), merged: doc.merged } : adaptDue(schedule(next, now), next, reviews, missed.length, u.scenes.length, now, doc.fsrs);
+    upd = { ...data, step: next, due: r.due ? r.due.toISOString() : null, merged: !!r.merged, reviews, ...(r.fsrs ? { fsrs: r.fsrs } : {}) };
     if (u.kind === "topic") upd.retry = missed.length && !all ? { scenes: missed, due: in15 } : null;
     moved = !all;
   }
