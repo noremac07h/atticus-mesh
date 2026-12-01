@@ -39,3 +39,13 @@ a second card in the lower half of the panel.
 
 Appearance (Auto / Light / Dark) is the button by the title; the choice is
 stored as `atticus-theme` in localStorage, shared with the other Atticus apps.
+
+## Organizer
+
+`organizer.js` holds the logic that turns a transcript into changes to the
+web (the prompt, reading Claude's reply, the model). The page uses it, and
+Atticus runs the same file (fetched from this site) to add teach-backs
+automatically: only new cards, additions, connections and gaps; mistakes it
+heard become open flags; reorganising is left for you. Each automatic add is
+a session you can undo. `node tests/organizer-parity.mjs` checks the
+organizer against the page as it was before the move.
