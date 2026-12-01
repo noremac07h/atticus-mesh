@@ -2204,7 +2204,8 @@ const ERRCOPY = {
   empty_completion: 'Claude returned nothing. Try again, or split the transcript into smaller parts.',
 };
 /* ================= Lecture slides ================= */
-const SL_LIBS = { zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfw: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js' };
+// Served from this site (vendor/), not a CDN: JSZip 3.10.1, pdf.js 3.11.174.
+const SL_LIBS = { zip: new URL('vendor/jszip.min.js', location.href).href, pdf: new URL('vendor/pdf.min.js', location.href).href, pdfw: new URL('vendor/pdf.worker.min.js', location.href).href };
 const loadScript = src => new Promise((res, rej) => { if ([...document.scripts].some(x => x.src === src && x.dataset.ok)) return res(); const x = document.createElement('script'); x.src = src; x.onload = () => { x.dataset.ok = 1; res(); }; x.onerror = () => rej(new Error('script')); document.head.appendChild(x); });
 const slideLines = id => { const n = N[id]; if (!n) return []; return n.sections.flatMap(sc => [...sc.points, ...sc.sub.flatMap(x => x.points)]).filter(isSlide).map(p => stripPhotos(p).replace(/^-\s+/, '').replace(SLIDE, '').slice(0, 110)); };
 const normSl = t => stripPhotos(t).replace(/^-\s+/, '').replace(SLIDE, '').toLowerCase().replace(/\s+/g, ' ').trim();

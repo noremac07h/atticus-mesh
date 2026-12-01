@@ -107,6 +107,8 @@ const HOST = document.getElementById("palace-host");
 const ROOT = HOST.attachShadow({ mode: "open" });
 ROOT.innerHTML = `<link rel="stylesheet" href="palace.css"><div class="pal-body">${PALACE_HTML}</div>`;
 const SCROLLER = ROOT.querySelector(".pal-body");
+// Exam refresh: tick or untick every topic in a section.
+ROOT.addEventListener("click", e => { const b = e.target.closest("[data-exsel]"); if (b) b.closest("section").querySelectorAll("input").forEach(i => { i.checked = b.dataset.exsel === "all"; }); });
 const $ = (s, r = ROOT) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const paras = s => esc(s).split(/\n{2,}/).map(p => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("");
@@ -1641,7 +1643,7 @@ function examView() {
   const by = palaces().map(p => ({ p, us: list.filter(u => u.palaceId === p.id) })).filter(x => x.us.length);
   return `<div class="pagehead"><h1>Refresh before an exam</h1><p>Pick the exam date and the topics it covers. Each topic gets one quick walk in the days before it, spread out so no day is crowded. After that, the usual schedule carries on.</p></div>
     <div class="field"><label for="ex-date">Exam date</label><input type="date" id="ex-date" value="${d0}" style="max-width:220px"></div>
-    ${by.map(({ p, us }) => `<section class="ex-sec" style="${hue(p)}"><h3>${esc(p.name)} <button class="a" onclick="this.closest('section').querySelectorAll('input').forEach(i=>i.checked=true)">all</button> · <button class="a" onclick="this.closest('section').querySelectorAll('input').forEach(i=>i.checked=false)">none</button></h3>
+    ${by.map(({ p, us }) => `<section class="ex-sec" style="${hue(p)}"><h3>${esc(p.name)} <button class="a" data-exsel="all">all</button> · <button class="a" data-exsel="none">none</button></h3>
       ${us.map(u => `<label class="ex-row"><input type="checkbox" data-ex="${u.id}"${(u.step || 0) >= 3 ? " checked" : ""}> <span>${esc(u.name)}</span><span class="soft">${(u.step || 0) >= 6 ? "memorized" : `${u.step || 0} of 6 recalls`}${u.exam ? ` · refresh set for ${fmtDate(u.exam)}` : ""}</span></label>`).join("")}</section>`).join("") || `<p class="soft">No topics yet.</p>`}
     <div class="row" style="margin-top:16px"><button class="btn go" data-act="exam-go">Schedule the refresh</button><button class="a" data-nav="home">Cancel</button>${exam.msg ? `<span class="soft" aria-live="polite">${esc(exam.msg)}</span>` : ""}</div>`;
 }
