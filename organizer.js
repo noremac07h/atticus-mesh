@@ -39,12 +39,17 @@ const KINDS = {
   organism: ['Overview', 'Transmission & risk factors', 'Virulence & pathogenesis', 'Clinical disease', 'Diagnosis', 'Treatment & prevention'],
   molecule: ['Overview', 'Source', 'Receptor & signaling', 'Functions', 'Regulation', 'Clinical relevance'],
   cell: ['Overview', 'Development', 'Functions', 'Markers', 'Clinical relevance'],
-  process: ['Overview', 'Steps', 'Regulation', 'Clinical relevance'],
+  process: ['Overview', 'Steps', 'Regulation', 'Normal values', 'What goes wrong', 'Clinical relevance'],
   test: ['Purpose', 'How it works', 'Interpretation', 'Clinical use'],
   group: ['Overview', 'Composition', 'Types', 'Members', 'Key comparisons'],
+  // Anatomy (a bone, muscle, nerve, vessel, organ, region), histology, embryology: Year 1 spotters and SAQs.
+  structure: ['Location & relations', 'Parts', 'Blood supply', 'Nerve supply', 'Lymphatic drainage', 'Function', 'Development', 'Clinical relevance'],
+  tissue: ['Where found', 'Microscopic appearance', 'Cell types', 'Function', 'Clinical relevance'],
+  development: ['Timing', 'Origin', 'Steps', 'Derivatives', 'Anomalies'],
 };
 
-const KIND_TEXT = Object.entries(KINDS).map(([k, v]) => `${k}: ${v.join(' | ')}`).join('\n');
+const KIND_TEXT = Object.entries(KINDS).map(([k, v]) => `${k}: ${v.join(' | ')}`).join('\n')
+  + '\n(structure = anatomy: a bone, muscle, nerve, vessel, organ or region; tissue = histology: a tissue or epithelium as seen under the microscope; development = embryology: how something forms; process = physiology.)';
 
 const SUBJECTS = ['Pharmacology', 'Microbiology', 'Immunology', 'Pathology', 'Physiology', 'Anatomy', 'Biochemistry', 'Genetics',
   'Cardiology', 'Pulmonology', 'Renal', 'Gastroenterology', 'Neurology', 'Endocrinology', 'Hematology & Oncology', 'Reproductive',

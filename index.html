@@ -802,6 +802,11 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+.obj-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.obj-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; max-height: 55vh; overflow: auto; }
+.obj-row { display: grid; grid-template-columns: 22px 1fr; gap: 8px; line-height: 1.4; }
+.obj-mark { color: var(--ink-3); font-weight: 600; }
+.obj-cards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 </style>
 <style id="domain-css"></style>
 
@@ -829,6 +834,7 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
       <p class="label">Study</p>
       <button class="nav-item" id="open-today"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Today</span><span class="pal-due" id="today-due" hidden></span></button>
       <button class="nav-item" id="open-palace" title="Your memory palace: scenes, maps and recall"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18L12 3.5z"/><path d="M5 9v9M9.7 9v9M14.3 9v9M19 9v9"/><path d="M3 20.5h18"/></svg><span>Memory palace</span><span class="pal-due" id="pal-due" hidden></span></button>
+      <button class="nav-item" id="open-objectives" title="Your official learning objectives and which cards cover them"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/></svg><span>Objectives</span></button>
       <button class="nav-item" id="open-study"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>Study list</span></button>
       <button class="nav-item" id="open-compare"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M10 4.5v15"/></svg><span>Compare</span></button>
     </nav>
@@ -937,6 +943,9 @@ function linkSection(kind, l, self) {
     process: { related: ['Overview', 'Overview'] },
     test: { diagnoses: ['Clinical use', null], related: ['Interpretation', 'Interpretation'] },
     group: {},
+    structure: { complication: ['Clinical relevance', 'Clinical relevance'], related: ['Location & relations', 'Location & relations'] },
+    tissue: { related: ['Function', 'Function'] },
+    development: { causes: ['Anomalies', null], complication: ['Anomalies', 'Anomalies'], related: ['Derivatives', 'Derivatives'] },
   };
   const hit = (M[kind] || {})[t]; const sec = hit && hit[src ? 0 : 1];
   if (sec) return sec;
@@ -3846,6 +3855,38 @@ function setView(v, recenter = true) {
   if (v === 'home') renderHomeToday();
 }
 $('#open-today').onclick = () => { if (mode === 'mine') openToday(); else toast('Today needs your own mesh.'); };
+
+/* ================= Official objectives (published by Atticus) =================
+   mesh/atticus/objectives: { updated, weeks: [{ week, caseName, topic, items: [{ id, text, professional, cards: [concept ids] }] }] }.
+   Atticus matches cards to objectives by name; this view only reads it. */
+let OBJ = null, objWeek = null;
+function openObjectives() {
+  lastFocus = document.activeElement; modal.hidden = false; quiz = null;
+  box.innerHTML = '<h2 id="m-title">🎯 Objectives</h2><p class="muted-note">Loading…</p>';
+  meshRef.collection('atticus').doc('objectives').get().then(d => { OBJ = d.exists ? d.data() : null; renderObjectives(); }).catch(() => { OBJ = null; renderObjectives(); });
+}
+function renderObjectives() {
+  const weeks = arr(OBJ && OBJ.weeks).filter(w => arr(w.items).length).sort((a, b) => b.week - a.week);
+  if (!weeks.length) { box.innerHTML = '<h2 id="m-title">🎯 Objectives</h2><p class="sub">Atticus publishes your official objectives here once it has read them (it checks every hour while it runs).</p><div class="m-foot"><span class="note"></span><button class="btn" data-m="cancel">Close</button></div>'; return; }
+  if (objWeek == null || !weeks.some(w => w.week === objWeek)) objWeek = weeks[0].week;
+  const covered = w => arr(w.items).filter(i => arr(i.cards).some(id => N[id])).length;
+  const tabs = weeks.map(w => `<button class="btn${w.week === objWeek ? ' btn-accept' : ''}" data-objweek="${w.week}" title="${esc(w.topic || '')}">Wk ${w.week} · ${covered(w)}/${arr(w.items).length}</button>`).join(' ');
+  const w = weeks.find(x => x.week === objWeek);
+  const rows = arr(w.items).map(i => {
+    const cards = arr(i.cards).filter(id => N[id]);
+    return `<li class="obj-row"><span class="obj-mark">${cards.length ? '✓' : '○'}</span><div><div>${esc(i.text)}${i.professional ? ' <span class="pill">professional</span>' : ''}</div>
+      ${cards.length ? `<div class="obj-cards">${cards.map(id => `<button class="xc dom-${slug(dom(id))}" data-objcard="${id}"><span class="dot"></span>${esc(N[id].label)}</button>`).join('')}</div>` : '<div class="muted-note">Not in your mesh yet: explain it to Atticus and it’s added.</div>'}</div></li>`;
+  }).join('');
+  box.innerHTML = `<h2 id="m-title">🎯 Objectives</h2>
+    <p class="sub">Week ${w.week}${w.caseName ? ` · ${esc(w.caseName)}` : ''}${w.topic ? ` · ${esc(w.topic)}` : ''}: ${covered(w)} of ${arr(w.items).length} have a card.</p>
+    <div class="obj-tabs">${tabs}</div><ul class="obj-list">${rows}</ul>
+    <div class="m-foot"><span class="note">Cards are matched by name, so a ✓ means you have notes on it, not that they're complete.</span><button class="btn" data-m="cancel">Close</button></div>`;
+}
+box.addEventListener('click', e => {
+  const t = e.target.closest('[data-objweek]'); if (t) { objWeek = +t.dataset.objweek; renderObjectives(); return; }
+  const c = e.target.closest('[data-objcard]'); if (c && N[c.dataset.objcard]) { closeModal(); jump(c.dataset.objcard); openPanel(c.dataset.objcard); }
+});
+$('#open-objectives').onclick = () => { if (mode === 'mine') openObjectives(); else toast('Objectives need your own mesh.'); };
 $('#open-study').onclick = () => { if (mode === 'mine') openStudy(); else toast('The study list needs your own mesh.'); };
 $('#open-compare').onclick = () => openCompare(sel && N[sel] && !N[sel].virtual ? [sel] : []);
 // The first time you open Study Mesh each day, show Today if anything is due.

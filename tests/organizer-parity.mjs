@@ -36,15 +36,17 @@ const subtree = id => { const s = new Set([id]); (function walk(x) { kids(x).for
 let aliasRe = null, aliasMap = {}, aliasKey = '';
 let slideRun = null;
 ${names.map(block).join('\n')}
+// The card types changed on purpose since 2f71ed3: the old page gets today's, so the comparison is about the logic.
+KINDS = MODERN.KINDS; KIND_TEXT = MODERN.KIND_TEXT;
 globalThis.OLD = { set(m) { N = m.N; ORDER = m.ORDER; LINKS = m.LINKS; aliasKey = ''; }, meshForPrompt, buildPrompt, parseProposal, palacePromptPart, palaceJsonPart };
 `;
-const ctx = { uid: () => 'id' + (++seq), window: {}, console };
-vm.createContext(ctx);
-vm.runInContext(oldSrc, ctx);
 const newCtx = { console };
 vm.createContext(newCtx);
 vm.runInContext(fs.readFileSync(path.join(repo, 'organizer.js'), 'utf8'), newCtx);
 const NEW = newCtx.MeshOrganizer;
+const ctx = { uid: () => 'id' + (++seq), window: {}, console, MODERN: NEW };
+vm.createContext(ctx);
+vm.runInContext(oldSrc.replace(/^const (KINDS|KIND_TEXT) =/gm, 'let $1 ='), ctx);
 
 function notes() {
   const dir = process.env.MESH_EXPORT;
@@ -112,6 +114,7 @@ const auto = NEW.autoOps(model(), newP, { raw, sid: 'sTEST', now: 1000, errors: 
 const kinds = auto.ops.map(o => o[0]);
 assert.equal(kinds[0], 'sessions');
 assert.ok(!auto.ops.some(o => o[3] === 'delete'), 'never deletes');
+assert.ok(NEW.KIND_TEXT.includes('structure: Location & relations') && NEW.buildPrompt('x', '', false).includes('tissue: Where found'), 'anatomy, histology, embryology types in the prompt');
 assert.ok(!auto.ops.some(o => o[0] === 'concepts' && o[3] === 'update' && 'parent' in o[2]), 'never moves');
 assert.ok(!auto.ops.some(o => o[0] === 'concepts' && o[3] === 'update' && 'label' in o[2]), 'never renames');
 assert.ok(auto.held.some(h => h.kind === 'move') && auto.held.some(h => h.kind === 'rename'), 'structure held back');
