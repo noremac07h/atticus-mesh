@@ -138,4 +138,22 @@ for (const id of Object.keys(session.updated)) {
   const orig = concepts.find(c => c.id === id);
   assert.equal(JSON.stringify(op[2].facts), JSON.stringify(orig.facts || []), 'facts restored');
 }
+// 5. Atticus's gaps (with where to read) and their bottom line go onto the card as given, and undo takes them back.
+seq = 0;
+const extra = NEW.autoOps(model(), newP, { raw, sid: 'sX', now: 1000,
+  gaps: [{ topic: 'Bortezomib', text: 'Which proteasome subunit it blocks (read: Rang p.712)' }, { topic: 'Hypercalcaemia', text: 'How it presents (read: Kumar p.640)' }],
+  bottomLines: [{ topic: 'Bortezomib', text: 'Bortezomib blocks the proteasome, so myeloma cells die from their own misfolded antibody.' }] });
+const bz = (inv.c3 ? 'c3' : null);
+if (bz) {
+  const op = extra.ops.find(o => o[0] === 'concepts' && o[1] === 'c3' && o[3] === 'update');
+  assert.ok(op && JSON.stringify(op[2].gaps).includes('read: Rang p.712'), 'gap with its citation, verbatim');
+  assert.ok(op[2].bottomLine && op[2].bottomLine.startsWith('Bortezomib blocks'), 'bottom line on the card');
+  const sess = extra.ops[0][2];
+  assert.ok('prevBottomLine' in sess.updated.c3 && 'prevGaps' in sess.updated.c3, 'undo can restore them');
+  const undo2 = NEW.undoOps(sess, 'sX', concepts.map(c => c.id === 'c3' ? { ...c, ...op[2] } : c), links, []);
+  const back = undo2.find(o => o[1] === 'c3' && o[3] === 'update');
+  assert.equal(back[2].bottomLine, '', 'undo clears the bottom line');
+}
+const fresh = extra.ops.find(o => o[0] === 'concepts' && o[3] !== 'update' && o[2].label === 'Hypercalcaemia');
+assert.ok(fresh && JSON.stringify(fresh[2].gaps).includes('read: Kumar p.640'), 'gap on a new card too');
 console.log('organizer parity OK:', concepts.length, 'concepts;', auto.summary);

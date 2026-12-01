@@ -313,6 +313,23 @@ function autoOps(M, proposal, opts) {
     ops.push(['flags', id, { node, title: str(e.title, 80) || 'Possible mistake', wrong: str(e.wrong, 600), fixed: str(e.fixed, 600), why: str(e.why, 1200), point: '', pointFixed: '', sources: arr(e.sources).slice(0, 2), status: 'open', reason: '', session: sid }]);
     created.flags.push(id);
   }
+  // Gaps Atticus heard (with where to read them) and their own one-line bottom
+  // line go straight onto the card: not through Claude, so nothing is reworded away.
+  const patchOf = id => { const op = ops.find(o => o[0] === 'concepts' && o[1] === id && o[3] === 'update'); if (op) return op[2]; const p = {}; ops.push(['concepts', id, p, 'update']); return p; };
+  const current = id => { const op = ops.find(o => o[0] === 'concepts' && o[1] === id && o[3] !== 'update'); return op ? op[2] : (raw[id] || {}); };
+  for (const g of arr(o.gaps)) {
+    const text = str(g && g.text, 200), node = findNode(g && g.topic); if (!text || !node || !alive(node)) continue;
+    const isNew = fresh.has(node), base = isNew ? current(node) : raw[node] || {};
+    const have = isNew ? arr(base.gaps) : arr(patchOf(node).gaps || base.gaps);
+    if (have.some(x => String(x).toLowerCase() === text.toLowerCase())) continue;
+    const next = [...have, text].slice(-6);
+    if (isNew) base.gaps = next; else { if (!updated[node]) updated[node] = { facts: [] }; if (!('prevGaps' in updated[node])) updated[node].prevGaps = arr(base.gaps); patchOf(node).gaps = next; }
+  }
+  for (const b of arr(o.bottomLines)) {
+    const text = str(b && b.text, 300), node = findNode(b && b.topic); if (!text || !node || !alive(node)) continue;
+    if (fresh.has(node)) current(node).bottomLine = text;
+    else { if (!updated[node]) updated[node] = { facts: [] }; if (!('prevBottomLine' in updated[node])) updated[node].prevBottomLine = str((raw[node] || {}).bottomLine, 300); patchOf(node).bottomLine = text; }
+  }
   const held = items.filter(p => p.kind === 'move' || p.kind === 'rename' || p.kind === 'retire' || p.kind === 'palace').map(p => ({ kind: p.kind, label: p.label, detail: p.detail || '' }));
   ops.unshift(['sessions', sid, { title: (proposal && proposal.title) || 'Study session', date: new Date(now).toISOString(), transcript: String((proposal && proposal.transcript) || '').slice(0, 60000), source: 'atticus', created, updated, moved: {}, renamed: {}, retired: { concepts: [], links: [], flags: [] }, ...(held.length ? { held } : {}) }]);
   return { ops, held, sid, summary: { newConcepts: created.concepts.length, updated: Object.keys(updated).length, links: created.links.length, flags: created.flags.length,
@@ -321,6 +338,7 @@ function autoOps(M, proposal, opts) {
 
 /* One call for Atticus: everything needed to ask Claude for this transcript. */
 function prepare(concepts, links, transcript, gaps) {
+  gaps = []; // Atticus's gaps go straight onto the card (autoOps opts.gaps), with their citations
   const M = loadModel(concepts, links);
   const mp = meshForPrompt(M, transcript, { gaps: true });
   return { prompt: buildPrompt(transcript, mp.text, mp.partial, arr(gaps).map(g => str(g, 160)).filter(Boolean).slice(0, 8)), back: mp.back };
@@ -363,7 +381,7 @@ function undoOps(session, sid, concepts, links, flags) {
   for (const [id, u] of Object.entries(updated)) {
     const rc = rawConcept(id); if (!rc || gone.has(id)) continue;
     const drop = new Set(arr(u.facts));
-    ops.push(['concepts', id, { facts: arr(rc.facts).filter(f => !drop.has(f)), said: arr(rc.said).filter(q => q.session !== sid), ...('prevSections' in u ? { sections: arr(u.prevSections) } : {}), ...('prevGaps' in u ? { gaps: arr(u.prevGaps) } : {}), ...('prevAliases' in u ? { aliases: arr(u.prevAliases) } : {}) }, 'update']);
+    ops.push(['concepts', id, { facts: arr(rc.facts).filter(f => !drop.has(f)), said: arr(rc.said).filter(q => q.session !== sid), ...('prevSections' in u ? { sections: arr(u.prevSections) } : {}), ...('prevGaps' in u ? { gaps: arr(u.prevGaps) } : {}), ...('prevAliases' in u ? { aliases: arr(u.prevAliases) } : {}), ...('prevBottomLine' in u ? { bottomLine: u.prevBottomLine } : {}) }, 'update']);
   }
   ops.push(['sessions', sid, null, 'delete']);
   return ops;

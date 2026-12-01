@@ -807,6 +807,8 @@ ins { text-decoration: none; background: var(--ok-bg); color: var(--ink); paddin
 .obj-row { display: grid; grid-template-columns: 22px 1fr; gap: 8px; line-height: 1.4; }
 .obj-mark { color: var(--ink-3); font-weight: 600; }
 .obj-cards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.wc-bottom { margin: 6px 0 8px; padding: 8px 10px; border-left: 3px solid var(--ink-3); background: var(--panel); font-weight: 600; line-height: 1.4; }
+.wc-anki { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); }
 </style>
 <style id="domain-css"></style>
 
@@ -1004,7 +1006,8 @@ function loadModel(concepts, links, flags, sessions) {
       linkPlace: c.linkPlace && typeof c.linkPlace === 'object' ? c.linkPlace : {}, linkHide: arr(c.linkHide).map(String), gapsTrimmed: arr(c.gapsTrimmed),
       scenes: arr(c.scenes).filter(x => x && x.scene).slice(0, 8),
       quiz: c.quiz && typeof c.quiz === 'object' ? c.quiz : null, quizQs: c.quizQs && typeof c.quizQs === 'object' ? c.quizQs : null,
-      gapsDone: arr(c.gapsDone).filter(g => g && g.text).slice(-40), tables: arr(c.tables).filter(t => t && t.id && arr(t.rows).length).slice(0, 8) };
+      gapsDone: arr(c.gapsDone).filter(g => g && g.text).slice(-40), tables: arr(c.tables).filter(t => t && t.id && arr(t.rows).length).slice(0, 8),
+      bottomLine: str(c.bottomLine, 300), anki: c.anki && typeof c.anki === 'object' && c.anki.count > 0 ? { count: +c.anki.count || 0, query: str(c.anki.query, 120) } : null };
     ORDER.push(c.id);
   });
   for (const id of ORDER) { // repair: missing parents become roots; break cycles
@@ -1765,7 +1768,10 @@ function cardBody(id, role) {
   const pweak = arr((rawConcept(id) || {}).palWeak).filter(w => Date.now() - new Date(w.at) < 21 * 864e5).slice(-4);
   const palHtml = pal.length ? `<div class="pal-chips"><span class="pal-k">🏛 In your palace</span>${pal.slice(0, 4).map(x => `<button class="pal-chip" data-pal="${x.id}" title="${esc(x.concept || '')}">${esc(x.locus || x.concept || 'Scene')}</button>`).join('')}${pal.length > 4 ? `<span class="pal-k">+${pal.length - 4} more</span>` : ''}</div>${pimgs.length ? `<ul class="pal-imgs">${pimgs.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${pweak.length ? `<p class="pal-weak">📉 Missed in your palace recall: ${pweak.map(w => esc(w.t)).join('; ')}</p>` : ''}` : '';
   const qz = role === 'main' && n.quiz ? `<div class="quiz-line">🧠 ${n.quiz.due && new Date(n.quiz.due) <= new Date() ? '<b>Review due now</b>' : `Next review ${esc(whenDays(n.quiz.due))}`}${weakLines(id).length ? ` · ${weakLines(id).length} weak spot${weakLines(id).length === 1 ? '' : 's'}` : ''}</div>` : '';
-  return head + fl + facts + (links ? `<div class="wc-links">${links}</div>` : '') + palHtml + qz + foot;
+  // Their own one-line summary first; whether LoHo Anki already drills it.
+  const bl = n.bottomLine ? `<p class="wc-bottom" title="Your bottom line, in your own words">${esc(n.bottomLine)}</p>` : '';
+  const ak = role === 'main' && n.anki ? `<p class="wc-anki" title="Cards in LoHo Anki that match “${esc(n.anki.query)}”: Anki already reviews these facts">🗂 In Anki: ${n.anki.count} card${n.anki.count === 1 ? '' : 's'}</p>` : '';
+  return head + bl + ak + fl + facts + (links ? `<div class="wc-links">${links}</div>` : '') + palHtml + qz + foot;
 }
 function lensCard(id, role, head, where) {
   const n = N[id], ks = kids(id);
@@ -4461,7 +4467,7 @@ async function undoSession(sid) {
   for (const [id, u] of Object.entries(updated)) {
     const rc = rawConcept(id); if (!rc || gone.has(id)) continue;
     const drop = new Set(arr(u.facts));
-    ops.push(['concepts', id, { facts: arr(rc.facts).filter(f => !drop.has(f)), said: arr(rc.said).filter(q => q.session !== sid), ...('prevSections' in u ? { sections: arr(u.prevSections) } : {}), ...('prevGaps' in u ? { gaps: arr(u.prevGaps) } : {}), ...('prevAliases' in u ? { aliases: arr(u.prevAliases) } : {}) }, 'update']);
+    ops.push(['concepts', id, { facts: arr(rc.facts).filter(f => !drop.has(f)), said: arr(rc.said).filter(q => q.session !== sid), ...('prevSections' in u ? { sections: arr(u.prevSections) } : {}), ...('prevGaps' in u ? { gaps: arr(u.prevGaps) } : {}), ...('prevAliases' in u ? { aliases: arr(u.prevAliases) } : {}), ...('prevBottomLine' in u ? { bottomLine: u.prevBottomLine } : {}) }, 'update']);
   }
   ops.push(['sessions', sid, null, 'delete']);
   await writeMany(ops).then(() => toast(`Removed “${s.title || 'session'}”`)).catch(() => {});
