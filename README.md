@@ -11,6 +11,7 @@ same login.
 - `index.html`: the markup; `mesh.css`, `mesh.js`: the map, cards and study tools;
   `palace.js`, `palace.css`: the memory palace (in its own shadow root).
 - `cases.js`: cases, learning objectives and the exam view (below).
+- `pics.js`: pictures beside the words they explain (found and checked by Atticus).
 - `organizer.js`: turns a transcript into changes to the notes (prompt, reading
   Claude's reply, card layouts). Shared with Atticus, which runs the same file.
 - `fsrs.js`: the review scheduler (FSRS-5), shared by card reviews and the palace.
@@ -51,6 +52,8 @@ Docs in the `docs` table, under the user's id (RLS keeps rows private):
   `mesh/clusters/<id>`; links from objectives to cards (Atticus and the page):
   `mesh/lomap/<objective id>`. A link the student removed never comes back.
 - Memory Palace: `palace/palaces|scenes|topics|maps|settings/<id>`
+- Pictures found for cards: `mesh/pics/<card id>` (apart from the notes; line keys match
+  Atticus's `MeshPictures.swift`: change both)
 - Photos: `mesh/photos/<id>`: a file in the private `mesh-photos` bucket, or a
   data URL (older photos, Atticus's, or before the bucket exists).
 - Claude: requests go to `meshai/<id>` with an `op`, and Atticus answers them on

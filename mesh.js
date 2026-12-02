@@ -164,8 +164,15 @@ async function boot() {
       renderAll();
     });
   });
+  col('pics').onSnapshot(snap => { MeshPics.set(snap.docs.map(d => ({ id: d.id, ...d.data() }))); scheduleRebuild(); }, () => {});
   renderAll();
 }
+MeshPics.start({
+  repaint: () => { if (els[sel]) paintEl(sel); if (panelId) renderPanel(); if (isPhone()) renderSheet(); },
+  save: (card, data) => writeDoc('pics', card, data), full: pid => photoFull(pid), toast: t => toast(t),
+  upload: async f => photoStore.upload(await shrinkImage(f)),
+  ask: r => { if (!sample) throw new Error('Finding pictures needs Atticus running on your Mac.'); return sample.json(JSON.stringify(r), { op: 'picture' }); },
+});
 let rebuildQueued = false;
 function scheduleRebuild() {
   if (rebuildQueued) return; rebuildQueued = true;
@@ -256,7 +263,7 @@ async function restoreBackup(file) {
   const n = b.concepts.length, when = b.exported ? new Date(b.exported).toLocaleDateString() : 'an unknown date';
   if (!confirm(`Restore the backup from ${when}: ${n} card${n === 1 ? '' : 's'}${b.palace ? ' and your palace' : ''}? Items in it replace the ones with the same id; nothing else is removed.`)) return;
   const ops = [];
-  for (const c of [...COLS, 'lomap', 'osce']) for (const d of arr(b[c])) { if (!d || typeof d.id !== 'string' || !d.id) continue; const { id, ...data } = d; ops.push([c, id, data]); }
+  for (const c of [...COLS, 'lomap', 'osce', 'pics']) for (const d of arr(b[c])) { if (!d || typeof d.id !== 'string' || !d.id) continue; const { id, ...data } = d; ops.push([c, id, data]); }
   try {
     await writeMany(ops);
     if (b.palace && db && myId) {
@@ -793,12 +800,16 @@ function pointsUl(points, self, act) {
 function pointLi(p, self, act, raw = p) {
   const pics = photoIcons(p, self) + (ptCtx ? addPhotoBtn(self, { ...ptCtx, p: raw }) : '');
   p = stripPhotos(p);
+  const pic = ptCtx ? MeshPics.forLine(ptCtx.sec, ptCtx.sub, raw, p) : null;
+  if (pic) p = pic.text;
   const sl = p.startsWith(SLIDE), sug = sl || p.startsWith(SUGG), t = sug ? p.slice((sl ? SLIDE : SUGG).length) : p;
   const m = /^([^:.;]{2,48}):\s+(.+)$/.exec(t);
   const intro = /^[^:]{2,60}:$/.test(t.trim());
-  const inner = intro ? `<b class="lead">${linkify(t, self, act)}</b>` : m ? `<b class="lead">${linkify(m[1], self, act)}:</b> ${linkify(m[2], self, act)}` : linkify(t, self, act);
-  if (!sug) return `<li>${inner}${pics}</li>`;
-  return `<li class="sugg${sl ? ' slide' : ''}" title="${sl ? 'From the lecture slides; keep it to make it part of your notes' : 'Filled in by Claude to make this clearer, not from your notes'}"><span>${inner}</span>${pics} <span class="sugg-act"><button data-sugg="keep" data-id="${self}" data-p="${esc(raw)}">Keep</button><button data-sugg="drop" data-id="${self}" data-p="${esc(raw)}" aria-label="Remove suggestion">×</button></span></li>`;
+  let inner = intro ? `<b class="lead">${linkify(t, self, act)}</b>` : m ? `<b class="lead">${linkify(m[1], self, act)}:</b> ${linkify(m[2], self, act)}` : linkify(t, self, act);
+  if (pic) inner = pic.done(inner);
+  const pbox = pic ? pic.box : '';
+  if (!sug) return `<li>${inner}${pics}${pbox}</li>`;
+  return `<li class="sugg${sl ? ' slide' : ''}" title="${sl ? 'From the lecture slides; keep it to make it part of your notes' : 'Filled in by Claude to make this clearer, not from your notes'}"><span>${inner}</span>${pics} <span class="sugg-act"><button data-sugg="keep" data-id="${self}" data-p="${esc(raw)}">Keep</button><button data-sugg="drop" data-id="${self}" data-p="${esc(raw)}" aria-label="Remove suggestion">×</button></span>${pbox}</li>`;
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-sugg]'); if (!b) return;
@@ -826,19 +837,23 @@ function sectionsHTML(id, act, compact) {
   const alias = (MeshOrganizer.TITLE_ALIASES || {})[n.kind] || {};
   const rank = sc => { const t = alias[sc.title] || sc.title, i = order.findIndex(o => o.toLowerCase() === t.toLowerCase()); return i < 0 ? (sc.title === 'Connections' ? 999 : 500) : i; };
   secs.sort((a, b) => rank(a) - rank(b));
-  return `<div class="secs${compact ? ' compact' : ''}">${slideBar(real)}${secs.map((sc, i) => {
+  MeshPics.begin(real, n.sections);
+  const secHtml = secs.map((sc, i) => {
     const count = sc.points.length + sc.sub.reduce((t, x) => t + x.points.length + x.links.length, 0) + sc.links.length;
     const conn = ls => ls.length ? `<ul class="wc-conns">${ls.map(l => `<li>${sentenceHTML(l, real, act)}</li>`).join('')}</ul>` : '';
     ptCtx = { sec: sc.title, sub: '' };
     const sN = [...sc.points, ...sc.sub.flatMap(x => x.points)].filter(isSlide).length;
     const body = (sN > 1 ? `<p class="slidekeep"><button data-slides="keep-sec" data-id="${real}" data-sec="${esc(sc.title)}">Keep these ${sN} from slides</button></p>` : '') + (sc.points.length ? pointsUl(sc.points, real, act) : '')
       + (sc.points.length || !sc.sub.length ? conn(sc.links) : '')
-      + sc.sub.map(ss => { ptCtx = { sec: sc.title, sub: ss.title }; const h = `<p class="sub-h">${esc(stripPhotos(ss.title))}${photoIcons(ss.title, real)}${addPhotoBtn(real, { sec: sc.title, sub: ss.title, head: 1 })}</p>`; return h + (ss.points.length ? pointsUl(ss.points, real, act) : '') + conn(ss.links); }).join('')
+      + sc.sub.map(ss => { ptCtx = { sec: sc.title, sub: ss.title }; const hp = MeshPics.forLine(sc.title, ss.title, ss.title, stripPhotos(ss.title)), ht = esc(hp ? hp.text : stripPhotos(ss.title)), h = `<p class="sub-h">${hp ? hp.done(ht) : ht}${photoIcons(ss.title, real)}${addPhotoBtn(real, { sec: sc.title, sub: ss.title, head: 1 })}</p>${hp ? hp.box : ''}`; return h + (ss.points.length ? pointsUl(ss.points, real, act) : '') + conn(ss.links); }).join('')
       + (!sc.points.length && sc.sub.length && sc.links.length ? `<p class="sub-h">Connections</p>${conn(sc.links)}` : '');
     ptCtx = null;
     const key = real + '|' + sc.title, isOpen = !compact || (key in secOpen ? secOpen[key] : i < 1);
-    return `<details class="sec" data-k="${esc(key)}"${isOpen ? ' open' : ''}><summary>${esc(sc.title)}${compact ? `<span class="cnt">${count}</span>` : ''}</summary>${body}</details>`;
-  }).join('')}${gapsHTML(real, compact)}${tablesHTML(real, compact)}${scenesHTML(real, compact)}</div>`;
+    const sp = MeshPics.forSection(sc.title);
+    return `<details class="sec" data-k="${esc(key)}"${isOpen ? ' open' : ''}><summary>${esc(sc.title)}${sp.icon}${compact ? `<span class="cnt">${count}</span>` : ''}</summary>${sp.box}${body}</details>`;
+  }).join('');
+  MeshPics.end();
+  return `<div class="secs${compact ? ' compact' : ''}">${slideBar(real)}${secHtml}${gapsHTML(real, compact)}${tablesHTML(real, compact)}${scenesHTML(real, compact)}</div>`;
 }
 function slideBar(id) {
   const n = N[id]; if (!n) return '';
@@ -1791,7 +1806,7 @@ $('#foot-actions').addEventListener('click', async e => {
     const palace = window.__palace ? await window.__palace.backup().catch(() => null) : null;
     const photos = [...new Set(raw.concepts.flatMap(c => arr(c.sections).flatMap(sc => [sc.title, ...arr(sc.points), ...arr(sc.sub).flatMap(x => [x.title, ...arr(x.points)])]).flatMap(photoIds)))];
     const lomap = window.__cases ? Object.entries(window.__cases.lomaps()).map(([id, d]) => ({ id, ...d })) : [];
-    const data = JSON.stringify({ app: 'Study Mesh', version: 3, exported: new Date().toISOString(), ...raw, lomap, osce: window.__cases ? window.__cases.osce() : [], palace,
+    const data = JSON.stringify({ app: 'Study Mesh', version: 3, exported: new Date().toISOString(), ...raw, pics: MeshPics.all(), lomap, osce: window.__cases ? window.__cases.osce() : [], palace,
       photos: { note: 'Photos stay stored in the app. These are their ids; each one opens at /_blob/<id> inside Study Mesh.', ids: photos } }, null, 2);
     try { await downloads.save({ filename: `study-mesh-backup-${new Date().toISOString().slice(0, 10)}.json`, data }); }
     catch (err) { if (err && !['cancelled', 'declined', 'user_declined'].includes(err.code)) toast('The backup couldn’t be saved.'); }
