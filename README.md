@@ -33,7 +33,11 @@ connections that cross between them.
 
 The **exam view** (`#/exam`) lists the official objectives by topic and subtheme
 across every week, with the weeks each came up and what it builds on;
-professional competencies (BM4021, June) are off by default. A **topic**
+by exam: December (default until 16 December), June,
+Professional (BM4021), OSCE and All, with KHI / Anatomy buttons. "Not needed" hides an
+objective (and Atticus's planner skips it). The rules are in `scope.js`, matching
+`OfficialObjectives.swift` in Atticus. The OSCE tab is a checklist: practice with Atticus
+as the patient, in LoHo, or on your own lands in `mesh/osce/<objective id>`. A **topic**
 (`#/topic/<name>`) shows it across the weeks it came back. The **library map**
 (`#/map`) is the full tree of cards. `#/card/<id>` opens one card, `#/review`
 starts the due reviews: Atticus links to both.

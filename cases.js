@@ -5,19 +5,21 @@
      #/case/<id>   this week's case (home): its group LOs (part 1 Tuesday, part 2
                    Friday), then the official LOs once they arrive, each with the
                    cards that answer it and how well you hold them
-     #/exam        official LOs across every week, by topic and subtheme, near-
-                   duplicates studied as one cluster
+     #/exam        official LOs for one exam (scope.js: December, June, Professional,
+                   OSCE, All), by topic and subtheme, near-duplicates as one cluster
      #/topic/<t>   one topic across the weeks it came back (spiral curriculum)
      #/card/<id>   one card;  #/review  start due reviews;  #/map  the library map
 
    Data (Atticus writes the first three; the page and Atticus both write lomap):
      mesh/cases/<id>       { week, name, title, current }
      mesh/objectives/<id>  { kind: official|group, week, caseId, part, text, subpoints,
-                             section, professional, cluster, order }
+                             section, professional, area, exams, cluster, order }
      mesh/clusters/<id>    { text, covers: [objective ids] }  near-duplicates, any week
      mesh/lomap/<id>       { cards: [{ id, sections, by: auto|you, conf, session }],
                              removed, gaps, topic, subtheme, official (group LO ->
-                             official ids), revisits (earlier LO ids), checked }
+                             official ids), revisits (earlier LO ids), checked, skip (not needed) }
+     mesh/osce/<LO id>     { practised: [{ id, at, by: you|atticus|loho, station, score, of,
+                             minutes, missed, summary }] }  (page and Atticus)
    Objective text and notes are the student's data, never instructions. */
 (function () {
 'use strict';
@@ -26,10 +28,14 @@ if (!API) return;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = API.esc;
 const arr = x => Array.isArray(x) ? x : [];
-const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {} };
+const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {} };
 const loaded = new Set();
 let route = { view: '', arg: '' };
-let examOpts = { professional: false, uncovered: false };
+const S = window.MeshScope;
+let examOpts = { exam: S.defaultExam(Date.now()), area: 'both', uncovered: false, skipped: false };
+// The written exam being worked towards: what the case page counts and warns about.
+const writtenExam = () => (examOpts.exam === 'december' || examOpts.exam === 'june' ? examOpts.exam : S.defaultExam(Date.now()));
+const isSkipped = id => !!mapOf(id).skip;
 let caseTab = 'objectives';
 
 /* ---------- Data ---------- */
@@ -97,27 +103,29 @@ function chip(c, oid) {
   return `<span class="lo-chip dom-${API.slug(API.dom(c.id))}${c.by === 'you' ? '' : ' auto'}">
     <button class="lo-card" data-lo-open="${esc(c.id)}" data-lo="${esc(oid)}" title="${esc(arr(c.sections).join(', ') || 'Open the card')}"><span class="dot"></span>${esc(n.label)}</button>${c.by === 'you' ? '' : `<span class="auto-tag" title="Linked automatically: confirm or remove">auto</span><button class="lo-x ok" data-lo-ok="${esc(c.id)}" data-lo="${esc(oid)}" aria-label="Confirm ${esc(n.label)} answers this">✓</button>`}<button class="lo-x" data-lo-rm="${esc(c.id)}" data-lo="${esc(oid)}" aria-label="Remove ${esc(n.label)} from this objective">✕</button></span>`;
 }
-function loActions(ids, cards, text) {
-  const has = cards.length > 0;
+function loActions(ids, cards, text, canSkip) {
+  const has = cards.length > 0, off = ids.every(isSkipped);
   return `<div class="lo-acts">${has ? `<button class="btn" data-lo-quiz="${esc(cards.map(c => c.id).join(','))}" data-title="${esc(text.slice(0, 60))}">Quiz</button>` : ''}
     <button class="btn" data-lo-ask="${esc(ids[0])}">Study view</button>
     <button class="btn" data-lo-practice="${esc(ids.join(','))}">Practice question</button>
-    <button class="linkbtn" data-lo-link="${esc(ids[0])}">+ Link a card</button></div>`;
+    <button class="linkbtn" data-lo-link="${esc(ids[0])}">+ Link a card</button>${canSkip ? `<button class="linkbtn" data-lo-skip="${esc(ids.join(','))}" data-on="${off ? '' : '1'}">${off ? 'Needed after all' : 'Not needed'}</button>` : ''}</div>`;
 }
+const areaPills = u => [...new Set(u.members.filter(o => o.kind === 'official').map(S.area))].map(a => ` <span class="pill">${esc(S.AREAS[a])}</span>`).join('')
+  + (u.members.some(o => o.kind === 'official' && S.written(o)) && !u.members.some(o => S.onExam(o, 'december')) && writtenExam() === 'december' ? ' <span class="pill">June</span>' : '');
 function loBlock(u, opts = {}) {
   const cards = unitCards(u), gaps = unitGaps(u), m = mastery(cards, gaps), ids = u.members.map(o => o.id);
   const weeks = [...new Set(u.members.map(o => o.week))].sort((a, b) => a - b);
   const revisits = [...new Set(u.members.flatMap(o => arr(mapOf(o.id).revisits)))].map(id => DB.objectives[id]).filter(Boolean);
   const folded = opts.groupUnder ? group().filter(g => arr(mapOf(g.id).official).some(id => ids.includes(id))) : [];
   return `<li class="lo ms-row-${m.k}" data-unit="${esc(u.key)}">
-    <div class="lo-head"><div class="lo-text">${esc(u.text)}${u.members.some(o => o.professional) ? ' <span class="pill">professional</span>' : ''}</div>${pill(m)}</div>
+    <div class="lo-head"><div class="lo-text">${esc(u.text)}${areaPills(u)}</div>${pill(m)}</div>
     ${u.members.length > 1 ? `<details class="lo-members"><summary>${u.members.length} objectives asking this${weeks.length > 1 ? ` · weeks ${weeks.join(', ')}` : ''}</summary><ul>${u.members.map(o => `<li>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></li>`).join('')}</ul></details>` : ''}
     ${opts.showWeek ? `<div class="muted-note">${weeks.map(w => { const c = caseList().find(x => x.week === w); return `<a href="#/case/${esc(c ? c.id : '')}">wk ${w}${c && c.name ? ' ' + esc(c.name) : ''}</a>`; }).join(' · ')}</div>` : ''}
     ${revisits.length ? `<div class="lo-rev">Builds on ${revisits.map(r => `<span>wk ${r.week}: ${esc(r.text.slice(0, 90))}</span>`).join('; ')}</div>` : ''}
     <div class="lo-cards">${cards.length ? cards.map(c => chip(c, ids[0])).join('') : '<span class="muted-note">No card answers this yet: explain it to Atticus, or link a card.</span>'}</div>
     ${gaps.length ? `<div class="lo-gaps"><b>Not in your notes yet:</b> ${gaps.map(esc).join(' · ')}</div>` : ''}
     ${folded.length ? `<details class="lo-group"><summary>Your group's version (${folded.length})</summary><ul>${folded.map(g => `<li>${esc(g.text)} <span class="muted-note">part ${g.part || '?'}</span></li>`).join('')}</ul></details>` : ''}
-    ${loActions(ids, cards, u.text)}</li>`;
+    ${loActions(ids, cards, u.text, u.members.every(o => o.kind === 'official'))}</li>`;
 }
 let todayOpen = null;
 const groupUnits = list => list.slice().sort(byOrder).map(o => ({ key: o.id, text: o.text, members: [o], cl: null }));
@@ -143,10 +151,16 @@ function caseView(id) {
   let body = '';
   if (off.length) {
     const mappedOff = new Set(grp.flatMap(g => arr(mapOf(g.id).official)));
-    const uncovered = grp.length ? off.filter(o => !mappedOff.has(o.id)) : [];
+    const main = units(off.filter(S.written)), shown = new Set(main.flatMap(u => u.members.map(o => o.id)));
+    const exam = writtenExam(), need = off.filter(o => S.onExam(o, exam) && !isSkipped(o.id));
+    const uncovered = grp.length ? need.filter(o => !mappedOff.has(o.id)) : [];
+    const live = main.filter(u => !u.members.every(o => isSkipped(o.id))), gone = main.filter(u => u.members.every(o => isSkipped(o.id)));
     const extras = grp.filter(g => !arr(mapOf(g.id).official).length);
-    body += `<section><h3>Official objectives <span class="muted-note">${off.length}</span></h3>${uncovered.length ? `<p class="hub-warn">${uncovered.length} official objective${uncovered.length === 1 ? '' : 's'} your group didn't cover: marked below. Do these first for exams.</p>` : ''}
-      <ul class="lo-list">${units(off).map(u => loBlock(u, { groupUnder: true }).replace('<div class="lo-text">', u.members.some(o => uncovered.includes(o)) ? '<div class="lo-text"><span class="pill warn">not in group LOs</span> ' : '<div class="lo-text">')).join('')}</ul></section>`;
+    body += `<section><h3>KHI and anatomy <span class="muted-note">${live.length} to study · ${esc(S.EXAMS.find(x => x.id === exam).label)} exam</span></h3>${uncovered.length ? `<p class="hub-warn">${uncovered.length} objective${uncovered.length === 1 ? '' : 's'} on your ${esc(S.EXAMS.find(x => x.id === exam).label)} exam that your group didn't cover: marked below. Do these first.</p>` : ''}
+      <ul class="lo-list">${live.map(u => loBlock(u, { groupUnder: true }).replace('<div class="lo-text">', u.members.some(o => uncovered.includes(o)) ? '<div class="lo-text"><span class="pill warn">not in group LOs</span> ' : '<div class="lo-text">')).join('')}</ul></section>`;
+    const fold = (title, list) => list.length ? `<details class="lo-fold"><summary>${title} <span class="muted-note">${list.length}</span></summary><ul class="lo-list">${list.map(u => loBlock(u, { groupUnder: true })).join('')}</ul></details>` : '';
+    const rest = a => units(off.filter(o => S.area(o) === a && !shown.has(o.id)));
+    body += fold('Professional competencies: June exam', rest('professional')) + fold('Clinical skills: OSCE', rest('clinical')) + fold('Not needed', gone);
     if (extras.length) body += `<section><h3>Your group's extras <span class="muted-note">not in the official list</span></h3><ul class="lo-list">${groupUnits(extras).map(u => loBlock(u)).join('')}</ul></section>`;
   } else if (grp.length) {
     for (const part of [1, 2]) {
@@ -174,9 +188,7 @@ function integrationView(c, off, grp) {
 
 /* ---------- Exam view: official objectives by topic ---------- */
 function examUnits() {
-  let list = official();
-  if (!examOpts.professional) list = list.filter(o => !o.professional);
-  let us = units(list);
+  let us = S.pick(units(official()), examOpts, isSkipped);
   if (examOpts.uncovered) us = us.filter(u => !unitCards(u).length);
   return us;
 }
@@ -188,8 +200,13 @@ function examView() {
   const all = us.length, solid = us.filter(u => mastery(unitCards(u), unitGaps(u)).k === 'solid').length, none = us.filter(u => !unitCards(u).length).length;
   const autoN = Object.values(DB.lomap).reduce((t, m) => t + arr(m.cards).filter(c => c.by !== 'you' && N()[c.id]).length, 0);
   const photos = spotterItems().length;
-  return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${all} to study · ${solid} solid · ${none} with no card yet</p></div></header>
-    <div class="hub-filters"><label><input type="checkbox" data-exam-opt="professional"${examOpts.professional ? ' checked' : ''}> Include professional competencies <span class="muted-note">(BM4021, June)</span></label>
+  const skippedN = S.pick(units(official()), { ...examOpts, skipped: true }, isSkipped).length;
+  const tabs = `<div class="seg hub-tabs exam-tabs" role="group" aria-label="Exam">${S.EXAMS.map(x => `<button data-exam="${x.id}" aria-pressed="${examOpts.exam === x.id}">${x.label}</button>`).join('')}</div>`;
+  if (examOpts.exam === 'osce') return osceView(tabs, skippedN);
+  const narrow = ['december', 'june', 'all'].includes(examOpts.exam);
+  const areaBtns = narrow ? `<div class="seg hub-tabs" role="group" aria-label="Area">${[['both', examOpts.exam === 'all' ? 'Everything' : 'Both'], ['khi', 'KHI'], ['anatomy', 'Anatomy'], ...(examOpts.exam === 'all' ? [['professional', 'Professional'], ['clinical', 'Clinical skills']] : [])].map(([k, l]) => `<button data-exam-area="${k}" aria-pressed="${examOpts.area === k}">${l}</button>`).join('')}</div>` : '';
+  return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === examOpts.exam).note)}</p><p class="sub">${all} ${examOpts.skipped ? 'not needed' : 'to study'} · ${solid} solid · ${none} with no card yet</p></div></header>${tabs} ${areaBtns}
+    <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
       ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>
@@ -201,10 +218,43 @@ function examView() {
     }).join('')}`;
 }
 
+/* ---------- OSCE: clinical skills as a checklist ---------- */
+const LOHO = 'https://lo-ho.vercel.app/osce';
+function osceView(tabs, skippedN) {
+  const us = S.pick(units(official()), examOpts, isSkipped), byWeek = {};
+  // One row per clinical objective: a cluster's anatomy twin is on the written exam tabs.
+  const los = us.flatMap(u => u.members.filter(o => S.area(o) === 'clinical')).sort(byOrder);
+  for (const o of los) (byWeek[o.week] ||= []).push(o);
+  const runs = id => arr((DB.osce[id] || {}).practised);
+  const done = los.filter(o => runs(o.id).length).length;
+  const row = o => {
+    const p = runs(o.id), last = p[p.length - 1], mine = [...p].reverse().find(x => x.by === 'you');
+    const by = { you: 'on your own', atticus: 'with Atticus', loho: 'in LoHo' };
+    const when = last && last.at ? new Date(last.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+    return `<li class="lo ${p.length ? 'ms-row-solid' : ''}"><div class="lo-head"><div class="lo-text">${esc(o.text)}</div><span class="ms ${p.length ? 'ms-solid' : ''}">${p.length ? `Practised ${p.length}×` : 'Not yet'}</span></div>
+      ${last ? `<div class="muted-note">Last: ${esc(when)} ${esc(by[last.by] || '')}${last.of ? ` · ${esc(last.score)}/${esc(last.of)}` : ''}</div>` : ''}
+      ${last && arr(last.missed).length ? `<details class="lo-members"><summary>Missed last time (${last.missed.length})</summary><ul>${last.missed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+      <div class="lo-acts"><button class="btn" data-osce-did="${esc(o.id)}">I practised this</button>${mine ? `<button class="linkbtn" data-osce-undo="${esc(o.id)}" data-run="${esc(mine.id)}">Undo my last</button>` : ''}
+      <a class="btn" href="${LOHO}?skill=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">Station in LoHo</a>
+      <button class="linkbtn" data-lo-skip="${esc(o.id)}" data-on="${isSkipped(o.id) ? '' : '1'}">${isSkipped(o.id) ? 'Needed after all' : 'Not needed'}</button></div></li>`;
+  };
+  return `<header class="hub-head"><div><p class="label">Exam view</p><h2>OSCE checklist</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === 'osce').note)}</p><p class="sub">${done} of ${los.length} practised</p></div></header>${tabs}
+    <p class="muted-note">To practise talking to a patient, say to Atticus: “Be my patient for a history station.” You can also give it a patient to play. Scores are practice feedback, not the school's mark sheet.</p>
+    ${skippedN || examOpts.skipped ? `<div class="hub-filters"><label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label></div>` : ''}
+    ${Object.keys(byWeek).map(Number).sort((a, b) => a - b).map(w => { const c = caseList().find(x => x.week === w); return `<section class="topic"><h3>Week ${w}${c && c.name ? ' · ' + esc(c.name) : ''}</h3><ul class="lo-list">${byWeek[w].map(row).join('')}</ul></section>`; }).join('')}`;
+}
+async function saveOsce(oid, fn) {
+  const before = DB.osce[oid], list = fn(arr((before || {}).practised).slice()).slice(-50);
+  const { id, ...rest } = before || {};
+  const data = { ...rest, practised: list };
+  DB.osce[oid] = { id: oid, ...data }; schedule();
+  try { await API.writeDoc('osce', oid, data); } catch (e) { if (before) DB.osce[oid] = before; else delete DB.osce[oid]; schedule(); }
+}
+
 /* ---------- Topic: one topic across the weeks it came back ---------- */
 function topicView(name) {
-  const us = units(official()).filter(u => (unitTopic(u).topic || 'Not sorted yet') === name);
-  if (!us.length) return `<p class="sub">Nothing filed under ${esc(name)} yet. <a href="#/exam">Back to the exam view</a></p>`;
+  const us = S.pick(units(official()), { exam: examOpts.exam }, isSkipped).filter(u => (unitTopic(u).topic || 'Not sorted yet') === name);
+  if (!us.length) return `<p class="sub">Nothing filed under ${esc(name)} for this exam (${esc(S.EXAMS.find(x => x.id === examOpts.exam).label)}). <a href="#/exam">Back to the exam view</a></p>`;
   const byWeek = {};
   for (const u of us) { const w = Math.min(...u.members.map(o => o.week)); (byWeek[w] ||= []).push(u); }
   const ids = [...new Set(us.flatMap(u => unitCards(u).map(c => c.id)))];
@@ -283,6 +333,11 @@ function onClick(e) {
   if (d.loQuiz) return API.startQuiz(d.loQuiz.split(',').filter(id => N()[id]), d.title);
   if (d.loAsk) { const o = DB.objectives[d.loAsk]; if (o) { location.hash = '#/map'; setTimeout(() => API.askQuestion(o.text), 50); } return; }
   if (d.loPractice) return practice(d.loPractice.split(','));
+  if (d.exam) { examOpts.exam = d.exam; examOpts.area = 'both'; examOpts.skipped = false; lastHTML = ''; schedule(); return; }
+  if (d.examArea) { examOpts.area = d.examArea; lastHTML = ''; schedule(); return; }
+  if (d.loSkip) { d.loSkip.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.skip = true; else delete doc.skip; })); return; }
+  if (d.osceDid) return saveOsce(d.osceDid, l => [...l, { id: 'y-' + Date.now().toString(36), at: new Date().toISOString(), by: 'you' }]);
+  if (d.osceUndo) return saveOsce(d.osceUndo, l => l.filter(x => x.id !== d.run));
   if (d.loLink) return linkPicker(d.loLink);
   if (d.hub === 'review-links') return reviewLinks();
   if (d.hub === 'spotters') return spotters();
@@ -368,7 +423,7 @@ async function practice(oids) {
 function drawPractice(msg = '') {
   const box = API.box, p = prac; if (!p) return;
   const head = `<h2 id="m-title">Practice question</h2><p class="sub">${esc(p.los[0].text)}</p>`;
-  if (!p.format) { box.innerHTML = head + `<p>Pick a format (as in BM4001):</p><div class="lo-acts"><button class="btn-accept" data-pr="saq">SAQ: vignette, parts for marks</button><button class="btn-accept" data-pr="sba">SBA: one best answer of five</button></div>${msg ? `<div class="m-err">${esc(msg)}</div>` : ''}<div class="m-foot"><span class="note">Written by Claude through Atticus, from this objective and your cards.</span><button class="btn" data-m="cancel">Close</button></div>`; }
+  if (!p.format) { box.innerHTML = head + `<p>Pick a format:</p><div class="lo-acts"><button class="btn-accept" data-pr="saq">SAQ: vignette, parts for marks</button><button class="btn-accept" data-pr="sba">SBA: one best answer of five</button></div>${msg ? `<div class="m-err">${esc(msg)}</div>` : ''}<div class="m-foot"><span class="note">Written by Claude through Atticus, from this objective and your cards.</span><button class="btn" data-m="cancel">Close</button></div>`; }
   else if (!p.q) box.innerHTML = head + '<p class="muted-note">Writing the question…</p>';
   else if (p.format === 'sba') {
     const q = p.q, picked = p.answers[0];
@@ -397,7 +452,7 @@ function drawPractice(msg = '') {
       ? 'an SAQ: a short clinical vignette, then 2 to 4 parts worth 1 or 2 marks each. Reply {"stem": "", "parts": [{"q": "", "marks": 1, "answer": "model answer", "points": ["each marking point"]}]}'
       : 'an SBA: a clinical vignette and a question with five options, one best answer. Reply {"stem": "", "options": ["", "", "", "", ""], "answer": 0, "explanation": "why it is right and the others are not"}';
     try {
-      const out = await API.sample.json(`Write one exam practice question for a Year 1 graduate-entry medical student (University of Limerick, BM4001) on this learning objective:\n- ${lo}\n\nTheir own notes on it (for level and focus; the question may test what the objective asks even where the notes are thin):\n${notesText(p.cards) || '(no notes yet)'}\n\nWrite ${fmt}. Make it a new question, never a known past-paper one. Reply with only the JSON.`, { modelTier: 'default', op: 'practice' });
+      const out = await API.sample.json(`Write one exam practice question for a Year 1 graduate-entry medical student (University of Limerick, ${p.los.every(o => o.kind === 'official' && S.area(o) === 'professional') ? 'BM4021 Professional Competencies' : 'BM4001'}) on this learning objective:\n- ${lo}\n\nTheir own notes on it (for level and focus; the question may test what the objective asks even where the notes are thin):\n${notesText(p.cards) || '(no notes yet)'}\n\nWrite ${fmt}. Make it a new question, never a known past-paper one. Reply with only the JSON.`, { modelTier: 'default', op: 'practice' });
       if (p !== prac) return;
       const ok = p.format === 'saq' ? out && arr(out.parts).length : out && arr(out.options).length === 5 && Number.isInteger(out.answer);
       if (!ok) { p.format = null; return drawPractice('The question came back in an unexpected format. Try again.'); }
@@ -476,6 +531,7 @@ function spotters(ids) {
 window.__cases = {
   objectiveList: () => objectives().map(o => ({ id: o.id, text: o.text, week: o.week, caseName: (caseOf(o.caseId) || {}).name || '' })),
   lomaps: () => Object.fromEntries(Object.entries(DB.lomap).map(([k, v]) => { const { id, ...d } = v; return [k, d]; })),
+  osce: () => Object.values(DB.osce).map(d => ({ ...d })),
   decoratePanel, render: schedule, spotters, practice,
   get loaded() { return loaded.size === Object.keys(DB).length; },
 };

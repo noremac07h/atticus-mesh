@@ -808,6 +808,11 @@ html.hub-on .hud, html.hub-on #world { visibility: hidden; }
 .hub-tabs button { font: 500 13px var(--f-body); padding: 6px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); cursor: pointer; }
 .hub-tabs button:first-child { border-radius: 7px 0 0 7px; } .hub-tabs button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .hub-tabs button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.exam-tabs { flex-wrap: wrap; margin-right: 8px; } .hub-tabs button + button { border-left: 0; }
+.hub-tabs button:not(:first-child):not(:last-child) { border-radius: 0; }
+.lo-text .pill { font: 500 10.5px var(--f-mono); padding: 1px 6px; border-radius: 4px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+.lo-fold { margin-top: 18px; } .lo-fold > summary { font: 600 15px var(--f-body); cursor: pointer; margin-bottom: 8px; }
+.lo-acts a.btn { text-decoration: none; }
 .hub-today { margin-bottom: 18px; }
 .hub-warn { background: var(--flag-bg); color: var(--flag); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
 .hub-filters { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 12px 0 4px; font-size: 13.5px; }
