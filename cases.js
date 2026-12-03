@@ -29,7 +29,7 @@ if (!API) return;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = API.esc;
 const arr = x => Array.isArray(x) ? x : [];
-const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {}, mini: {}, minians: {} };
+const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {}, histology: {}, mini: {}, minians: {} };
 const loaded = new Set();
 let route = { view: '', arg: '' };
 const S = window.MeshScope;
@@ -369,6 +369,7 @@ function examView() {
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
       ${Object.keys(DB.anatomy).length ? '<a class="btn" href="#/anatomy">Anatomy lists</a>' : ''}
+      ${Object.keys(DB.histology).length ? '<a class="btn" href="#/histology">Histology lists</a>' : ''}
       ${Object.keys(DB.mini).length ? '<a class="btn" href="#/mini">Mini cases</a>' : ''}
       ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>${oldLinesBox()}
     ${Object.keys(tree).sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b)).map(t => {
@@ -380,7 +381,7 @@ function examView() {
 }
 
 /* ---------- Anatomy: every structure and task on the lab sheets ----------
-   mesh/anatomy/w<week> is Atticus's (read from the sheets); mesh/anatick/w<week> { see: {id: at}, fn: {id: at}, task: {id: at} } is the student's. */
+   mesh/anatomy/w<week> and mesh/histology/h<week> are Atticus's (read from the sheets and slides); mesh/anatick/w<week> { see: {id: at}, fn: {id: at}, task: {id: at} } is the student's. */
 const anaKey = t => String(t).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\bx\d+\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/s$/, '');
 // Words that name a part of something: only with the thing they belong to ("head" of the radius).
 const ANA_PART = new Set(['head', 'body', 'neck', 'shaft', 'base', 'gland', 'glan', 'crura', 'superficial', 'deep', 'styloid process', 'anterior', 'posterior', 'anterior process', 'lateral process', 'long limb', 'short limb', 'anterior limb', 'posterior limb', 'oblique fissure', 'superior lobe', 'inferior lobe', 'middle lobe', 'anterior border', 'superior border', 'visceral surface', 'ganglion', 'ampulla', 'isthmu', 'infundibulum', 'femoral', 'popliteal']);
@@ -394,24 +395,24 @@ function anaCard(head, t) {
   for (const x of [`${k} of ${h}`, `${k} of the ${h}`, `${h} ${k}`]) if (h && anaCardMap[x]) return anaCardMap[x];
   return ANA_PART.has(k) || k.length < 4 ? null : anaCardMap[k] || null;
 }
-const anaWeeks = () => Object.values(DB.anatomy).filter(w => examOpts.exam !== 'december' || w.week <= 23).sort((a, b) => a.week - b.week);
+const anaWeeks = kind => Object.values(DB[kind]).filter(w => examOpts.exam !== 'december' || w.week <= 23).sort((a, b) => a.week - b.week);
 const anaItems = w => arr(w.lists).flatMap(g => arr(g.items));
 const anaTicks = (w, k) => ((DB.anatick[w.id] || {})[k]) || {};
 const anaDone = w => anaItems(w).filter(i => anaTicks(w, 'see')[i.id] && anaTicks(w, 'fn')[i.id]).length;
 let anaOnly = false;
-function anatomyView(arg) {
-  const weeks = anaWeeks();
-  if (!weeks.length) return `<div class="hub-empty"><h2>Anatomy lists</h2><p>${loaded.has('anatomy') ? 'Your lab sheets appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
+function anatomyView(arg, kind = 'anatomy') {
+  const weeks = anaWeeks(kind), name = kind === 'histology' ? 'Histology lists' : 'Anatomy lists';
+  if (!weeks.length) return `<div class="hub-empty"><h2>${name}</h2><p>${loaded.has(kind) ? 'Your lists appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
   const all = weeks.reduce((t, w) => t + anaItems(w).length, 0), done = weeks.reduce((t, w) => t + anaDone(w), 0);
   const w = weeks.find(x => x.id === arg);
-  const crumb = `<p class="label"><a href="#/exam">Exam view</a>${w ? ' › <a href="#/anatomy">Anatomy lists</a>' : ''}</p>`;
-  if (!w) return `<header class="hub-head"><div>${crumb}<h2>Anatomy lists</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function.</p></div></header>
+  const crumb = `<p class="label"><a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}</p>`;
+  if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.</p></div></header>
     <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
-      return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/anatomy/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures · ` : 'no checklist · '}${td}/${ts.length} tasks</span></span></a></li>`; }).join('')}</ul>`;
+      return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
   const see = anaTicks(w, 'see'), fn = anaTicks(w, 'fn'), task = anaTicks(w, 'task');
   const box = (k, id, on, label) => `<label class="ana-tick"><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}</label>`;
   const li = (g, i) => { const c = anaCard(arr(g.heads).slice(-1)[0], i.t), ok = see[i.id] && fn[i.id];
-    return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], 'Function')}</li>`; };
+    return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}</li>`; };
   const grp = (g, rows) => rows ? `${arr(g.heads).map((h, n) => n < arr(g.heads).length - 1 ? `<h3>${esc(h)}</h3>` : `<h4>${esc(h)}</h4>`).join('')}<ul class="ana-list">${rows}</ul>` : '';
   const none = arr(w.lists).flatMap(g => arr(g.items).filter(i => !anaCard(arr(g.heads).slice(-1)[0], i.t))).length;
   return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2><p class="sub">${anaItems(w).length ? `${anaDone(w)} of ${anaItems(w).length} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.'}</p></div></header>
@@ -563,14 +564,14 @@ function render() {
   const h = ensureHub(), phone = API.isPhone();
   // No route: this week's case once there is one, else the map.
   if (!route.view && caseList().length) route.view = 'case';
-  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view));
+  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view));
   h.hidden = !show;
   document.documentElement.classList.toggle('hub-on', show && !phone);
   document.documentElement.classList.toggle('has-hub', show && phone);
-  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view))));
+  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view))));
   if (!show) return;
-  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view) ? 'case' : route.view;
-  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' ? anatomyView(route.arg) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
+  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view) ? 'case' : route.view;
+  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' || view === 'histology' ? anatomyView(route.arg, view) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
     const sel = 'details[data-mini-ans], .lo[data-unit] details.lo-lines, details.lo-old, .hub-inner > details.lo-members', key = d => 'miniAns' in d.dataset ? 'mini' + [...d.closest('ol').children].indexOf(d.closest('li')) : (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
