@@ -180,6 +180,23 @@ function loBlock(u, opts = {}) {
 let todayOpen = null;
 const groupUnits = list => list.slice().sort(byOrder).map(o => ({ key: o.id, text: o.text, members: [o], cl: null }));
 
+/* Old lines that still say a mistake they already accepted a correction for. Nothing changes until they tap. */
+const oldLines = () => MeshCorrections.find(N(), API.FLAGS, MeshPics.lines);
+function oldLinesBox() {
+  const ls = oldLines(); if (!ls.length) return '';
+  return `<details class="lo-fold lo-old"><summary>${ls.length} old line${ls.length === 1 ? '' : 's'} may still have a mistake you corrected</summary>${ls.map(x => `<div class="lo-hole"><b>${esc(N()[x.card].label)}</b><p>Now: ${esc(x.text)}</p><label>Change to:<textarea rows="2" data-old-text="${esc(x.key)}">${esc(x.flag.pointFixed || x.flag.fixed)}</textarea></label><div class="lo-acts"><button class="btn-accept" data-old-fix="${esc(x.key)}">Fix</button><button class="btn" data-old-keep="${esc(x.key)}">Keep my line</button></div></div>`).join('')}</details>`;
+}
+async function fixOld(key, keep) {
+  const x = oldLines().find(y => y.key === key); if (!x) return;
+  if (keep) return API.writeDoc('flags', x.flag.id, { keptLines: [...arr(x.flag.keptLines), key] }, 'update');
+  const el = [...document.querySelectorAll('[data-old-text]')].find(e => e.dataset.oldText === key), to = el && el.value.trim(); if (!to) return;
+  // Only that line's words change: its photos and any [slides] or [suggested] mark stay.
+  const swap = (sec, sub) => p => sec === x.section && sub === x.sub && API.stripPhotos && MeshPics.lines([{ title: sec, points: [p] }])[0].text === x.text ? p.replace(x.text, () => to) : p;
+  const sections = arr((API.N[x.card] || {}).sections).map(s => ({ ...s, points: arr(s.points).map(swap(s.title, '')), sub: arr(s.sub).map(y => ({ ...y, points: arr(y.points).map(swap(s.title, MeshPics.lines([{ title: '', sub: [{ title: y.title, points: [] }] }])[0].sub)) })) }));
+  if (JSON.stringify(sections) === JSON.stringify(API.N[x.card].sections)) return API.toast('That line has changed since. Open the card to edit it.');
+  await API.writeDoc('concepts', x.card, { sections }, 'update');
+  API.toast('Line corrected.');
+}
 /* One short row per objective: where it stands and the next gap. Opens its page. */
 function loRow(u) {
   const c = coverage(u), m = unitMastery(u), t = examTick(u), n = unitCards(u).length;
@@ -334,7 +351,7 @@ function examView() {
     <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
-      ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>
+      ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>${oldLinesBox()}
     ${Object.keys(tree).sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b)).map(t => {
       const subs = tree[t], n = Object.values(subs).flat();
       const ok = n.filter(u => unitMastery(u).k === 'solid').length;
@@ -418,7 +435,7 @@ function render() {
   const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
-    const sel = '.lo[data-unit] details.lo-lines', key = d => d.closest('.lo').dataset.unit + d.classList.contains('lo-marks');
+    const sel = '.lo[data-unit] details.lo-lines, details.lo-old', key = d => (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
     const open = new Set([...h.querySelectorAll(sel)].filter(d => d.open).map(key)), top = h.scrollTop;
     h.innerHTML = `<div class="hub-inner">${html}</div>`;
     h.querySelectorAll(sel).forEach(d => { if (open.has(key(d))) d.open = true; });
@@ -465,6 +482,8 @@ function onClick(e) {
   if (d.loTick) { d.loTick.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.examKnown = { by: 'you', at: new Date().toISOString() }; else delete doc.examKnown; })); return; }
   if (d.loAdd) return addKnown(d.loAdd, d.gap);
   if (d.loTest) return testMe(d.loTest.split(','));
+  if (d.oldFix) return fixOld(d.oldFix);
+  if (d.oldKeep) return fixOld(d.oldKeep, true);
   if (d.loRight) return saveMap(d.lo, doc => { doc.notWrong = [...new Set([...arr(doc.notWrong), d.loRight])]; });
   if (d.loAnki) return saveMap(d.lo, doc => { doc.ankiRemoved = [...new Set([...arr(doc.ankiRemoved), d.loAnki])]; doc.anki = arr(doc.anki).filter(a => a.n !== d.loAnki); });
   if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });

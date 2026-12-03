@@ -3513,7 +3513,7 @@ async function applyProposal(btn) {
     if (p.kind !== 'flag' || !checked.has(i)) return;
     const f = p.data, target = chosen.get(f.node) || (on.find(q => q.kind === 'update' && q.data.id === f.node) || {}).data;
     if (!target || !f.point || !f.pointFixed) return;
-    const fix = pt => pt === f.point ? f.pointFixed : pt;
+    const fix = pt => pt === f.point || MeshCorrections.still(pt, { ...f, status: 'accepted' }) ? f.pointFixed : pt;
     target.facts = target.facts.map(fix);
     arr(target.sections).forEach(sc => { sc.points = sc.points.map(fix); sc.sub.forEach(ss => { ss.points = ss.points.map(fix); }); });
   });

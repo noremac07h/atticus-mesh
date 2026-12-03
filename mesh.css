@@ -898,3 +898,5 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 #ak, #tm { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 .lo-sub { margin: 8px 0 2px; font-weight: 600; } .lo-from { margin: 6px 0 0; color: var(--ink-2); font-size: 12.5px; }
 .lo-wrong { border-color: var(--bad); color: var(--ink); margin: 12px 0; }
+.lo-old textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.lo-old .lo-hole { color: var(--ink); }
