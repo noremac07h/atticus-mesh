@@ -116,13 +116,17 @@ function loLines(u) {
 /* Marks Atticus made (points: [{ t, s: missing|mentioned|explained, need, lines }]): null until judged.
    Complete: every original objective judged, every point explained, no open mistake on the cards used. */
 const pointsOf = o => { const off = new Set(arr(mapOf(o.id).tooDeep)); return arr(mapOf(o.id).points).filter(p => !off.has(p.t)); };
+/* Lines Atticus is sure are false (wrong: [{ line, why, fix }]). Gone once the line is reworded or they say it's right. */
+const lineNow = ref => { const [card, sec, sub, ...r] = ref.split('|'); if (card === 'anki') return Object.values(DB.lomap || {}).some(m => arr(m.anki).some(a => a.n === sec && a.t === r.join('|'))) ? r.join('|') : ''; const l = N()[card] && MeshPics.lines(N()[card].sections).find(x => !x.head && lineKey(x.section, x.sub, x.text) === [sec, sub, ...r].join('|')); return l ? l.text : ''; };
+const wrongOf = o => { const ok = new Set(arr(mapOf(o.id).notWrong)); return arr(mapOf(o.id).wrong).filter(w => w && w.line && !ok.has(w.line) && lineNow(w.line)); };
 function coverage(u) {
   const per = u.members.map(o => ({ o, pts: pointsOf(o), judged: !!mapOf(o.id).pointsSig }));
   if (!per.some(x => x.judged)) return null;
   const all = per.flatMap(x => x.pts), done = all.filter(p => p.s === 'explained').length;
   const cards = new Set(all.flatMap(p => arr(p.lines).map(l => l.split('|')[0])));
-  const wrong = API.FLAGS.filter(f => f.status === 'open' && cards.has(f.node)).length;
-  return { per, all, done, wrong, left: all.filter(p => p.s !== 'explained'), complete: !wrong && per.every(x => x.judged && x.pts.length && x.pts.every(p => p.s === 'explained')) };
+  const bad = u.members.flatMap(o => wrongOf(o).map(w => ({ o, w })));
+  const wrong = API.FLAGS.filter(f => f.status === 'open' && cards.has(f.node)).length + bad.length;
+  return { per, all, done, wrong, bad, left: all.filter(p => p.s !== 'explained'), complete: !wrong && per.every(x => x.judged && x.pts.length && x.pts.every(p => p.s === 'explained')) };
 }
 // Exam ticks are kept apart from anything done in term. New information never removes one.
 const examTick = u => { const t = u.members.map(o => mapOf(o.id).examKnown); return t.every(Boolean) ? t[0] : null; };
@@ -205,7 +209,7 @@ function loPage(key) {
     return `${u.members.length > 1 ? `<h3>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></h3>` : ''}${judged ? pointsOf(o).map(p => point(o, p)).join('') : `<p class="muted-note">Not checked point by point yet: Atticus does this in the background.</p><button class="btn" data-lo-add="${esc(o.id)}" data-gap="">Add what I know</button>`}`; }).join('');
   const rest = u.members.flatMap(o => linesOf(o.id).flatMap(g => g.lines.map(l => ({ card: g.c.id, o, l, ref: g.c.id + '|' + lineKey(l.section, l.sub, l.text) })))).filter((x, i, all) => !seen.has(x.ref) && all.findIndex(y => y.ref === x.ref) === i);
   return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a>${t.topic ? ` › <a href="#/topic/${encodeURIComponent(t.topic)}">${esc(t.topic)}</a>` : ''}</p><h2>${esc(u.text)}</h2><p class="sub">${c ? `${c.done} of ${c.all.length} points explained` : 'Not checked yet'}</p></div></header>
-    ${tickRow(u)}${body}
+    ${tickRow(u)}${c && c.bad.length ? `<section class="lo-hole lo-wrong"><b>Check these: they look wrong</b>${c.bad.map(({ o, w }) => `<p>“${esc(lineNow(w.line))}”<br>${esc(w.why)}<br><b>Correct:</b> ${esc(w.fix)} <button class="linkbtn" data-lo-right="${esc(w.line)}" data-lo="${esc(o.id)}">This is right</button>${w.line.startsWith('anki|') ? '' : ` <button class="lo-src" data-lo-open="${esc(w.line.split('|')[0])}" data-lo="${esc(o.id)}">Open the card</button>`}</p>`).join('')}</section>` : ''}${body}
     ${((more) => more.length ? `<details class="lo-members lo-lines lo-anki"><summary>More from Anki (${more.length} fact${more.length === 1 ? '' : 's'})</summary><ul>${more.map(({ o, a }) => `<li>${esc(a.t)} ${ankiTag(o, a)}</li>`).join('')}</ul></details>` : '')(anki.filter(({ a }, i) => ![...seen].some(r => r.startsWith(`anki|${a.n}|`)) && anki.findIndex(y => y.a.n === a.n) === i))}
     ${rest.length ? `<details class="lo-members lo-lines"><summary>Also in your notes (${rest.length} line${rest.length === 1 ? '' : 's'})</summary><ul>${rest.map(x => `<li>${x.l.sub ? `<b>${esc(x.l.sub)}:</b> ` : ''}${esc(x.l.text)} <button class="lo-src" data-lo-open="${esc(x.card)}" data-lo="${esc(x.o.id)}">${esc(N()[x.card].label)}</button> <button class="lo-x" data-lo-line="${esc(lineKey(x.l.section, x.l.sub, x.l.text))}" data-card="${esc(x.card)}" data-lo="${esc(x.o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul></details>` : ''}
     <details class="lo-fold"><summary>Cards, quiz and practice</summary><ul class="lo-list">${loBlock(u, { showWeek: true, plain: true })}</ul></details>`;
@@ -461,6 +465,7 @@ function onClick(e) {
   if (d.loTick) { d.loTick.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.examKnown = { by: 'you', at: new Date().toISOString() }; else delete doc.examKnown; })); return; }
   if (d.loAdd) return addKnown(d.loAdd, d.gap);
   if (d.loTest) return testMe(d.loTest.split(','));
+  if (d.loRight) return saveMap(d.lo, doc => { doc.notWrong = [...new Set([...arr(doc.notWrong), d.loRight])]; });
   if (d.loAnki) return saveMap(d.lo, doc => { doc.ankiRemoved = [...new Set([...arr(doc.ankiRemoved), d.loAnki])]; doc.anki = arr(doc.anki).filter(a => a.n !== d.loAnki); });
   if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });
   if (d.loLine) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.card); if (c) c.lines = arr(c.lines).filter(k => k !== d.loLine); doc.removedLines = [...new Set([...arr(doc.removedLines), d.card + '|' + d.loLine])]; });
