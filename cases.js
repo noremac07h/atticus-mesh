@@ -205,6 +205,16 @@ function loRow(u) {
   const news = t && c && c.left.length ? ` <span class="pill warn">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : '';
   return `<li class="lo lo-row ms-row-${st.k}"><a href="#/lo/${encodeURIComponent(u.key)}"><span class="lo-head"><span class="lo-text">${esc(u.text)}${areaPills(u)}${news}</span><span class="ms ms-${st.k}">${esc(st.l)}</span></span>${gap && !t ? `<span class="lo-gaps">${esc(gap)}</span>` : ''}</a></li>`;
 }
+/* Videos on a gap, from official teaching channels (Atticus searches; no Claude). */
+async function findVideo(b) {
+  const o = DB.objectives[b.dataset.lo]; if (!o) return; b.disabled = true; b.textContent = 'Looking…';
+  const topic = (b.dataset.loVideo + ' ' + o.text.replace(/\([^)]*\)/g, '').replace(/\b(outline|describe|explain|list|define|briefly|the|of|and)\b/gi, ' ')).replace(/[^\p{L}\d -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 110);
+  let html;
+  try { const r = await API.sample.json(topic, { op: 'video' }), vs = arr(r && r.videos).filter(v => /^https:\/\/www\.youtube\.com\/watch/.test(v.url || ''));
+    html = vs.length ? vs.map(v => `<p><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)} ↗</a> <span class="muted-note">${esc(v.channel)} · ${esc(v.length)}</span></p>`).join('') : '<p class="muted-note">No video from the trusted channels.</p>';
+  } catch (e) { html = `<p class="muted-note">${esc(API.ERRCOPY[e && e.code] || 'Couldn’t search right now.')}</p>`; }
+  const box = document.createElement('div'); box.innerHTML = html; b.closest('.lo-acts').after(box); b.remove();
+}
 /* One objective in full. Each point with the lines that show it; what it lacks sits in that point. */
 function loPage(key) {
   const u = units(official()).find(x => x.key === key || x.members.some(o => o.id === key));
@@ -218,10 +228,17 @@ function loPage(key) {
   const groups = ls => ls.reduce((g, l) => { const last = g[g.length - 1], same = last && last.card === (l.card || 'anki') && last.sub === (l.sub || ''); same ? last.items.push(l) : g.push({ card: l.card || 'anki', sub: l.sub || '', items: [l] }); return g; }, []);
   const pics = new Map(), shown = new Set();
   const picFor = (card, l) => { if (!pics.has(card)) pics.set(card, MeshPics.inline(card, N()[card].sections)); const p = pics.get(card).get(`${l.section}|${l.sub}|${l.text}`); if (!p || shown.has(card + p.id)) return null; shown.add(card + p.id); return p; };
+  // The passage Atticus made from their lines; shown only while every one of those lines is still there and none looks wrong.
+  const prose = (o, p, ls) => { const own = arr(p.lines).filter(r => !r.startsWith('anki|')), bad = new Set(wrongOf(o).map(w => w.line));
+    if ((!p.text && !arr(p.table).length) || !own.length || ls.filter(l => !l.x).length !== own.length || own.some(r => bad.has(r)) || (!p.text && arr(p.table).length)) return '';
+    let html = '', list = []; const flush = () => { if (list.length) html += `<ul>${list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; list = []; };
+    for (const t of p.text.split('\n').map(x => x.trim()).filter(Boolean)) { if (t.startsWith('- ')) list.push(t.slice(2)); else { flush(); html += `<p>${esc(t)}</p>`; } } flush();
+    const rows = arr(p.table).map(r => Array.isArray(r) ? r : []); 
+    return html + (rows.length > 1 ? `<div class="lo-table"><table><thead><tr>${rows[0].map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''); };
   const point = (o, p) => { const ls = arr(p.lines).map(r => { const l = text(r); if (l) seen.add(r); return l; }).filter(Boolean);
     return `<section class="lo-point"><h4>${esc(p.t)} <span class="ms mk-${esc(p.s)}">${esc({ missing: 'Missing', mentioned: 'Mentioned', explained: 'Explained' }[p.s] || '')}</span></h4>
-      ${groups(ls).map(g => `${g.sub ? `<p class="lo-sub">${esc(g.sub)}</p>` : ''}${g.items.length === 1 && !g.sub ? `<p>${row(o, g.items[0])}</p>` : `<ul>${g.items.map(l => `<li>${row(o, l)}</li>`).join('')}</ul>`}${[...new Map(g.items.flatMap(l => l.pic ? [[l.pic.id, l.pic.html]] : [])).values()].join('')}`).join('')}
-      ${p.s === 'explained' ? '' : `<div class="lo-hole"><b>${p.s === 'missing' ? 'Missing' : 'Not explained yet'}:</b> ${esc(p.need || p.t)}${arr(p.src).length ? `<p class="lo-from">Read: ${arr(p.src).map(esc).join(' · ')}</p>` : ''}<div class="lo-acts"><button class="btn" data-lo-add="${esc(o.id)}" data-gap="${esc(p.t + (p.need ? ': ' + p.need : ''))}">Add what I know</button><button class="linkbtn" data-lo-deep="${esc(p.t)}" data-lo="${esc(o.id)}">Too deep</button></div></div>`}</section>`; };
+      ${prose(o, p, ls) ? `${prose(o, p, ls)}${[...new Map(ls.flatMap(l => l.pic ? [[l.pic.id, l.pic.html]] : [])).values()].join('')}${ls.filter(l => l.x).length ? `<ul>${ls.filter(l => l.x).map(l => `<li>${row(o, l)}</li>`).join('')}</ul>` : ''}<details class="lo-members lo-lines lo-exact"><summary>Your exact lines</summary><ul>${ls.filter(l => !l.x).map(l => `<li>${l.sub ? `<b>${esc(l.sub)}:</b> ` : ''}${row(o, l)}</li>`).join('')}</ul></details>` : groups(ls).map(g => `${g.sub ? `<p class="lo-sub">${esc(g.sub)}</p>` : ''}${g.items.length === 1 && !g.sub ? `<p>${row(o, g.items[0])}</p>` : `<ul>${g.items.map(l => `<li>${row(o, l)}</li>`).join('')}</ul>`}${[...new Map(g.items.flatMap(l => l.pic ? [[l.pic.id, l.pic.html]] : [])).values()].join('')}`).join('')}
+      ${p.s === 'explained' ? '' : `<div class="lo-hole"><b>${p.s === 'missing' ? 'Missing' : 'Not explained yet'}:</b> ${esc(p.need || p.t)}${arr(p.src).length ? `<p class="lo-from">Read: ${arr(p.src).map(esc).join(' · ')}</p>` : ''}<div class="lo-acts"><button class="btn" data-lo-add="${esc(o.id)}" data-gap="${esc(p.t + (p.need ? ': ' + p.need : ''))}">Add what I know</button><button class="btn" data-lo-video="${esc(p.t)}" data-lo="${esc(o.id)}">Find a video</button><button class="linkbtn" data-lo-deep="${esc(p.t)}" data-lo="${esc(o.id)}">Too deep</button></div></div>`}</section>`; };
   const body = u.members.map(o => { const judged = !!mapOf(o.id).pointsSig;
     return `${u.members.length > 1 ? `<h3>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></h3>` : ''}${judged ? pointsOf(o).map(p => point(o, p)).join('') : `<p class="muted-note">Not checked point by point yet: Atticus does this in the background.</p><button class="btn" data-lo-add="${esc(o.id)}" data-gap="">Add what I know</button>`}`; }).join('');
   const rest = u.members.flatMap(o => linesOf(o.id).flatMap(g => g.lines.map(l => ({ card: g.c.id, o, l, ref: g.c.id + '|' + lineKey(l.section, l.sub, l.text) })))).filter((x, i, all) => !seen.has(x.ref) && all.findIndex(y => y.ref === x.ref) === i);
@@ -484,6 +501,7 @@ function onClick(e) {
   if (d.loTest) return testMe(d.loTest.split(','));
   if (d.oldFix) return fixOld(d.oldFix);
   if (d.oldKeep) return fixOld(d.oldKeep, true);
+  if (d.loVideo) return findVideo(b);
   if (d.loRight) return saveMap(d.lo, doc => { doc.notWrong = [...new Set([...arr(doc.notWrong), d.loRight])]; });
   if (d.loAnki) return saveMap(d.lo, doc => { doc.ankiRemoved = [...new Set([...arr(doc.ankiRemoved), d.loAnki])]; doc.anki = arr(doc.anki).filter(a => a.n !== d.loAnki); });
   if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });

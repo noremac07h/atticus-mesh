@@ -900,3 +900,4 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .lo-wrong { border-color: var(--bad); color: var(--ink); margin: 12px 0; }
 .lo-old textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 .lo-old .lo-hole { color: var(--ink); }
+.lo-table { overflow-x: auto; margin: 8px 0; } .lo-table table { border-collapse: collapse; font-size: 13.5px; } .lo-table th, .lo-table td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
