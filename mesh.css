@@ -901,3 +901,10 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .lo-old textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 .lo-old .lo-hole { color: var(--ink); }
 .lo-table { overflow-x: auto; margin: 8px 0; } .lo-table table { border-collapse: collapse; font-size: 13.5px; } .lo-table th, .lo-table td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+
+/* Anatomy lists */
+.ana-list { list-style: none; margin: 0 0 14px; padding: 0; }
+.ana-row { display: flex; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); }
+.ana-row .ana-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ana-row.on .ana-name { opacity: .6; }
+.ana-tick { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: 32px; }

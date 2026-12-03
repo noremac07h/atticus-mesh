@@ -263,7 +263,7 @@ async function restoreBackup(file) {
   const n = b.concepts.length, when = b.exported ? new Date(b.exported).toLocaleDateString() : 'an unknown date';
   if (!confirm(`Restore the backup from ${when}: ${n} card${n === 1 ? '' : 's'}${b.palace ? ' and your palace' : ''}? Items in it replace the ones with the same id; nothing else is removed.`)) return;
   const ops = [];
-  for (const c of [...COLS, 'lomap', 'osce', 'pics']) for (const d of arr(b[c])) { if (!d || typeof d.id !== 'string' || !d.id) continue; const { id, ...data } = d; ops.push([c, id, data]); }
+  for (const c of [...COLS, 'lomap', 'osce', 'anatick', 'pics']) for (const d of arr(b[c])) { if (!d || typeof d.id !== 'string' || !d.id) continue; const { id, ...data } = d; ops.push([c, id, data]); }
   try {
     await writeMany(ops);
     if (b.palace && db && myId) {
@@ -1806,7 +1806,7 @@ $('#foot-actions').addEventListener('click', async e => {
     const palace = window.__palace ? await window.__palace.backup().catch(() => null) : null;
     const photos = [...new Set(raw.concepts.flatMap(c => arr(c.sections).flatMap(sc => [sc.title, ...arr(sc.points), ...arr(sc.sub).flatMap(x => [x.title, ...arr(x.points)])]).flatMap(photoIds)))];
     const lomap = window.__cases ? Object.entries(window.__cases.lomaps()).map(([id, d]) => ({ id, ...d })) : [];
-    const data = JSON.stringify({ app: 'Study Mesh', version: 3, exported: new Date().toISOString(), ...raw, pics: MeshPics.all(), lomap, osce: window.__cases ? window.__cases.osce() : [], palace,
+    const data = JSON.stringify({ app: 'Study Mesh', version: 3, exported: new Date().toISOString(), ...raw, pics: MeshPics.all(), lomap, osce: window.__cases ? window.__cases.osce() : [], anatick: window.__cases ? window.__cases.anatick() : [], palace,
       photos: { note: 'Photos stay stored in the app. These are their ids; each one opens at /_blob/<id> inside Study Mesh.', ids: photos } }, null, 2);
     try { await downloads.save({ filename: `study-mesh-backup-${new Date().toISOString().slice(0, 10)}.json`, data }); }
     catch (err) { if (err && !['cancelled', 'declined', 'user_declined'].includes(err.code)) toast('The backup couldn’t be saved.'); }
