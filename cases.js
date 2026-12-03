@@ -50,6 +50,17 @@ function watch() {
   }
   return true;
 }
+let STUDY = null;
+const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
+/* The whole study plan, made by Atticus from what is left. Ticking is on Today's list; real results tick by themselves. */
+function planView() {
+  const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
+  const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+  const left = days.filter(d => d.date >= today), hm = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>
+    ${left.map(d => { const items = arr(d.items), t = items.filter(i => !i.done).reduce((n, i) => n + (Number(i.minutes) || 0), 0);
+      return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${hm(t)} left</span></h3><ul class="lo-list">${items.map(i => `<li class="lo lo-row ${i.done ? 'ms-row-solid' : ''}">${/^#\/[a-z/0-9]+$/.test(i.link || '') ? `<a href="${esc(i.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(i.title)}</span><span class="muted-note">${i.done ? 'Done' : hm(Number(i.minutes) || 0)}${i.depth && !i.done ? ' · ' + esc(i.depth) : ''}</span></span>${/^#\/[a-z/0-9]+$/.test(i.link || '') ? '</a>' : '</span>'}</li>`).join('')}</ul></section>`; }).join('')}`;
+}
 let watching = false;
 const boot = setInterval(() => { if (!watching && API.mode === 'mine' && API.meshRef) { watching = watch(); clearInterval(boot); } }, 300);
 
@@ -368,6 +379,7 @@ function examView() {
     <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
+      ${STUDY && arr(STUDY.days).length ? '<a class="btn" href="#/plan">Study plan</a>' : ''}
       ${Object.keys(DB.anatomy).length ? '<a class="btn" href="#/anatomy">Anatomy lists</a>' : ''}
       ${Object.keys(DB.histology).length ? '<a class="btn" href="#/histology">Histology lists</a>' : ''}
       ${Object.keys(DB.mini).length ? '<a class="btn" href="#/mini">Mini cases</a>' : ''}
@@ -564,14 +576,14 @@ function render() {
   const h = ensureHub(), phone = API.isPhone();
   // No route: this week's case once there is one, else the map.
   if (!route.view && caseList().length) route.view = 'case';
-  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view));
+  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini', 'plan'].includes(route.view));
   h.hidden = !show;
   document.documentElement.classList.toggle('hub-on', show && !phone);
   document.documentElement.classList.toggle('has-hub', show && phone);
-  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view))));
+  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini', 'plan'].includes(route.view))));
   if (!show) return;
-  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini'].includes(route.view) ? 'case' : route.view;
-  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' || view === 'histology' ? anatomyView(route.arg, view) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
+  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini', 'plan'].includes(route.view) ? 'case' : route.view;
+  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'plan' ? planView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' || view === 'histology' ? anatomyView(route.arg, view) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
     const sel = 'details[data-mini-ans], .lo[data-unit] details.lo-lines, details.lo-old, .hub-inner > details.lo-members', key = d => 'miniAns' in d.dataset ? 'mini' + [...d.closest('ol').children].indexOf(d.closest('li')) : (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
