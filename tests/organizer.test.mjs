@@ -29,7 +29,23 @@ test('every kind ends with the exam-traps section and anatomy has subtypes', () 
 
 test('relevantObjectives keeps objectives that share distinctive words', () => {
   const got = O.relevantObjectives(objectives, 'Today: central tolerance, negative selection in the thymus medulla via AIRE');
-  assert.deepEqual(got.map(o => o.id), ['w7-a']);
+  assert.deepEqual(plain(got.map(o => o.id)), ['w7-a']);
+});
+
+test('one short telling word is enough, and each topic of a long transcript keeps its objectives', () => {
+  const los = [
+    { id: 'skin', text: 'Outline the basic structure of the skin. (PBL 1)' },
+    { id: 'hist', text: 'Describe the histology of skin;' },
+    { id: 'fold', text: 'Folding' },
+    { id: 'kid', text: 'Outline the causes of acute kidney injury' },
+    ...Array.from({ length: 60 }, (_, i) => ({ id: 'z' + i, text: 'Describe subject' + i + ' pharmacology' })),
+  ];
+  const ids = t => plain(O.relevantObjectives(los, t).map(o => o.id));
+  assert.deepEqual(ids('the skin has an epidermis and a dermis').sort(), ['hist', 'skin']);
+  const pad = ' um so anyway'.repeat(300);
+  const mixed = ids('the skin is a barrier' + pad + ' then the embryo folds in week four');
+  for (const id of ['skin', 'hist', 'fold']) assert.ok(mixed.includes(id), id);
+  assert.ok(!mixed.includes('kid'));
 });
 
 test('prepare adds the objectives block only when some are relevant', () => {

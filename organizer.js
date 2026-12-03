@@ -159,19 +159,38 @@ function meshForPrompt(M, focusText = null, opts = {}) {
 
 /* The learning objectives a transcript may answer, for the prompt: "o1 | wk12 Didem Ahmed | text".
    los: [{id, text, week, caseName}] (already narrowed to the ones that matter). Returns { text, back }. */
+const MAX_LOS = 110;
 function objectivesForPrompt(los) {
   const back = {};
-  const text = arr(los).slice(0, 40).map((o, i) => { back['o' + (i + 1)] = o.id; return `o${i + 1} | wk${o.week || '?'}${o.caseName ? ' ' + str(o.caseName, 40) : ''} | ${str(o.text, 300)}`; }).join('\n');
+  const text = arr(los).slice(0, MAX_LOS).map((o, i) => { back['o' + (i + 1)] = o.id; return `o${i + 1} | wk${o.week || '?'}${o.caseName ? ' ' + str(o.caseName, 40) : ''} | ${str(o.text, 300)}`; }).join('\n');
   return { text, back };
 }
-/* The objectives most likely to matter for a text: shared distinctive words (no Claude call). */
-function relevantObjectives(los, text, max = 25) {
-  const words = t => new Set(String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 4 && !STOP.has(w)));
-  const tw = words(text);
-  return arr(los).map(o => { let n = 0; for (const w of words(o.text)) if (tw.has(w)) n++; return { o, n }; })
-    .filter(x => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, max).map(x => x.o);
+// Words that say what to do with a topic, not what the topic is.
+const STOP = new Set(['describe', 'explain', 'outline', 'discuss', 'understand', 'including', 'include', 'between', 'their', 'which', 'these', 'those', 'about', 'other', 'there', 'where', 'within', 'relation', 'relevant', 'clinical', 'common', 'principle', 'factor', 'following', 'different', 'normal', 'function', 'structure', 'should', 'would', 'could', 'patient', 'basic', 'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'has', 'have', 'its', 'they', 'them', 'you', 'can', 'not', 'how', 'what', 'why', 'when', 'into', 'all', 'any', 'one', 'two', 'but', 'use', 'used', 'role', 'pbl', 'lecture', 'session', 'list', 'give', 'state', 'define', 'briefly', 'mean', 'meant', 'identify', 'term', 'cause', 'type', 'development', 'process', 'mechanism', 'major', 'main', 'also', 'like', 'get', 'got', 'because', 'then', 'than', 'such', 'case']);
+// Word endings that hide a match: folding/folds, ulcers/ulcer, gastrulation/gastrulate.
+function stem(w) {
+  if (w.length > 4) w = w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+  for (const e of ['ational', 'ation', 'ating', 'ated', 'ate', 'ical', 'ing', 'ion', 'ic', 'al', 'ed', 'e']) if (w.endsWith(e) && w.length - e.length >= 4) return w.slice(0, -e.length);
+  return w;
 }
-const STOP = new Set(['describe', 'explain', 'outline', 'discuss', 'understand', 'including', 'between', 'their', 'which', 'these', 'those', 'about', 'other', 'there', 'where', 'within', 'relation', 'relevant', 'clinical', 'common', 'principles', 'factors', 'following', 'different', 'normal', 'function', 'functions', 'structure', 'should', 'would', 'could', 'patient', 'patients']);
+const loWords = t => new Set(String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w) && !STOP.has(w.replace(/s$/, ''))).map(stem));
+/* The objectives most likely to matter for a text (no Claude call). A word counts by how rare it is
+   among the objectives, as a share of what the objective is about, so one telling word ("skin") is
+   enough. A long transcript is read a piece at a time, so each topic in it gets its own objectives. */
+function relevantObjectives(los, text, max = MAX_LOS) {
+  const list = arr(los).map(o => ({ o, w: [...loWords(o.text)] })).filter(x => x.w.length);
+  const df = {}; list.forEach(x => x.w.forEach(w => { df[w] = (df[w] || 0) + 1; }));
+  const idf = w => Math.log(1 + Math.max(list.length, 50) / df[w]);
+  const words = String(text || '').split(/\s+/), pieces = [];
+  for (let i = 0; i < words.length; i += 250) pieces.push(loWords(words.slice(i, i + 250).join(' ')));
+  const best = new Map();
+  pieces.forEach(tw => {
+    list.map(x => { let hit = 0, all = 0; x.w.forEach(w => { const v = idf(w); all += v; if (tw.has(w)) hit += v; }); return { x, hit, s: hit * (0.4 + 0.6 * hit / all) }; })
+      .filter(r => r.s >= 1.2).sort((p, q) => q.s - p.s)
+      .forEach((r, i) => { const rank = i - r.s / 100, old = best.get(r.x.o); if (old == null || rank < old) best.set(r.x.o, rank); });
+  });
+  return [...best.entries()].sort((p, q) => p[1] - q[1]).slice(0, max).map(e => e[0]);
+}
 
 function buildPrompt(transcript, meshText, partial, tutorGaps = [], palacePart = '', palaceJson = '', extra = {}) {
   const subjects = arr(extra.subjects).length ? extra.subjects : SUBJECTS;

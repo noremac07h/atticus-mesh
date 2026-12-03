@@ -15,7 +15,7 @@
      mesh/objectives/<id>  { kind: official|group, week, caseId, part, text, subpoints,
                              section, professional, area, exams, cluster, order }
      mesh/clusters/<id>    { text, covers: [objective ids] }  near-duplicates, any week
-     mesh/lomap/<id>       { cards: [{ id, sections, by: auto|you, conf, session }],
+     mesh/lomap/<id>       { cards: [{ id, sections, lines: [section|sub|text], by: auto|you, conf, session }], removedLines: [card|line],
                              removed, gaps, topic, subtheme, official (group LO ->
                              official ids), revisits (earlier LO ids), checked, skip (not needed) }
      mesh/osce/<LO id>     { practised: [{ id, at, by: you|atticus|loho, station, score, of,
@@ -86,15 +86,33 @@ const unitGaps = u => [...new Set(u.members.flatMap(o => arr(mapOf(o.id).gaps)))
 const unitTopic = u => { for (const o of u.members) { const m = mapOf(o.id); if (m.topic) return { topic: m.topic, subtheme: m.subtheme || '' }; } return { topic: '', subtheme: '' }; };
 
 /* How well an objective (or cluster) is held: none (no cards), notes (cards, never quizzed),
-   learning, solid (every card recalled well, no open flags, no gaps the objective asks for). */
-function mastery(cards, gaps) {
+   learning, solid (every card recalled well, no open flags, no gaps the objective asks for).
+   A cluster is solid only when every objective in it has lines of its own (short: the ones that don't). */
+function mastery(cards, gaps, short = []) {
   if (!cards.length) return { k: 'none', label: 'No cards' };
   const flags = API.FLAGS.filter(f => f.status === 'open' && cards.some(c => c.id === f.node)).length;
   const rec = cards.map(c => API.cardRecall(c.id));
   if (rec.every(r => r === 0)) return { k: 'notes', label: 'Notes, not quizzed', flags };
-  if (!flags && !gaps.length && rec.every(r => r >= 0.85)) return { k: 'solid', label: 'Solid' };
+  if (!flags && !gaps.length && !short.length && rec.every(r => r >= 0.85)) return { k: 'solid', label: 'Solid' };
   return { k: 'learning', label: 'Learning', flags };
 }
+// The exact lines of a card that answer an objective (links made before lines were kept have none).
+// Same key as MeshRecheck.lines in Atticus: section|sub|text, cleaned.
+const lineKey = (sec, sub, t) => [MeshPics.clean(sec), sub, MeshPics.clean(t)].join('|');
+function linesOf(oid) {
+  return cardsOf(oid).map(c => {
+    const want = new Set(arr(c.lines));
+    return { c, lines: MeshPics.lines(N()[c.id].sections).filter(l => !l.head && want.has(lineKey(l.section, l.sub, l.text))) };
+  }).filter(x => x.lines.length);
+}
+// The objectives inside a combined one that have no line of their own.
+const unitShort = u => u.members.length < 2 ? [] : u.members.filter(o => !linesOf(o.id).length);
+function loLines(u) {
+  const per = u.members.map(o => ({ o, got: linesOf(o.id) })).filter(x => x.got.length); if (!per.length) return '';
+  const n = new Set(per.flatMap(x => x.got.flatMap(g => g.lines.map(l => g.c.id + l.section + l.sub + l.text)))).size;
+  return `<details class="lo-members"><summary>Your notes on this (${n} line${n === 1 ? '' : 's'})</summary>${per.map(({ o, got }) => `${u.members.length > 1 ? `<p><b>${esc(o.text)}</b></p>` : ''}${got.map(g => `<p class="muted-note">${esc(N()[g.c.id].label)}</p><ul>${g.lines.map(l => `<li>${l.sub ? `<span class="muted-note">${esc(l.sub)}:</span> ` : ''}${esc(l.text)} <button class="lo-x" data-lo-line="${esc(lineKey(l.section, l.sub, l.text))}" data-card="${esc(g.c.id)}" data-lo="${esc(o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul>`).join('')}`).join('')}</details>`;
+}
+const unitMastery = u => mastery(unitCards(u), unitGaps(u), unitShort(u));
 
 /* ---------- Rendering helpers ---------- */
 const pill = m => `<span class="ms ms-${m.k}" title="${esc(m.label)}">${esc(m.label)}${m.flags ? ` · ${m.flags} to check` : ''}</span>`;
@@ -113,7 +131,7 @@ function loActions(ids, cards, text, canSkip) {
 const areaPills = u => [...new Set(u.members.filter(o => o.kind === 'official').map(S.area))].map(a => ` <span class="pill">${esc(S.AREAS[a])}</span>`).join('')
   + (u.members.some(o => o.kind === 'official' && S.written(o)) && !u.members.some(o => S.onExam(o, 'december')) && writtenExam() === 'december' ? ' <span class="pill">June</span>' : '');
 function loBlock(u, opts = {}) {
-  const cards = unitCards(u), gaps = unitGaps(u), m = mastery(cards, gaps), ids = u.members.map(o => o.id);
+  const cards = unitCards(u), gaps = unitGaps(u), short = unitShort(u), m = unitMastery(u), ids = u.members.map(o => o.id);
   const weeks = [...new Set(u.members.map(o => o.week))].sort((a, b) => a - b);
   const revisits = [...new Set(u.members.flatMap(o => arr(mapOf(o.id).revisits)))].map(id => DB.objectives[id]).filter(Boolean);
   const folded = opts.groupUnder ? group().filter(g => arr(mapOf(g.id).official).some(id => ids.includes(id))) : [];
@@ -122,8 +140,10 @@ function loBlock(u, opts = {}) {
     ${u.members.length > 1 ? `<details class="lo-members"><summary>${u.members.length} objectives asking this${weeks.length > 1 ? ` · weeks ${weeks.join(', ')}` : ''}</summary><ul>${u.members.map(o => `<li>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></li>`).join('')}</ul></details>` : ''}
     ${opts.showWeek ? `<div class="muted-note">${weeks.map(w => { const c = caseList().find(x => x.week === w); return `<a href="#/case/${esc(c ? c.id : '')}">wk ${w}${c && c.name ? ' ' + esc(c.name) : ''}</a>`; }).join(' · ')}</div>` : ''}
     ${revisits.length ? `<div class="lo-rev">Builds on ${revisits.map(r => `<span>wk ${r.week}: ${esc(r.text.slice(0, 90))}</span>`).join('; ')}</div>` : ''}
+    ${loLines(u)}
     <div class="lo-cards">${cards.length ? cards.map(c => chip(c, ids[0])).join('') : '<span class="muted-note">No card answers this yet: explain it to Atticus, or link a card.</span>'}</div>
-    ${gaps.length ? `<div class="lo-gaps"><b>Not in your notes yet:</b> ${gaps.map(esc).join(' · ')}</div>` : ''}
+    ${u.members.length > 1 ? u.members.map(o => { const g = arr(mapOf(o.id).gaps), no = cards.length && short.includes(o); return g.length || no ? `<div class="lo-gaps"><b>Learn more for “${esc(o.text)}” (wk ${o.week}):</b> ${no ? 'no line in your notes answers this one yet' : ''}${no && g.length ? ' · ' : ''}${g.map(esc).join(' · ')}</div>` : ''; }).join('')
+      : gaps.length ? `<div class="lo-gaps"><b>Not in your notes yet:</b> ${gaps.map(esc).join(' · ')}</div>` : ''}
     ${folded.length ? `<details class="lo-group"><summary>Your group's version (${folded.length})</summary><ul>${folded.map(g => `<li>${esc(g.text)} <span class="muted-note">part ${g.part || '?'}</span></li>`).join('')}</ul></details>` : ''}
     ${loActions(ids, cards, u.text, u.members.every(o => o.kind === 'official'))}</li>`;
 }
@@ -197,7 +217,7 @@ function examView() {
   if (!official().length) return `<div class="hub-empty"><h2>Exam view</h2><p>Your official objectives appear here once Atticus has read them from your PBL folders.</p></div>`;
   const tree = {};
   for (const u of us) { const t = unitTopic(u); ((tree[t.topic || 'Not sorted yet'] ||= {})[t.subtheme || ''] ||= []).push(u); }
-  const all = us.length, solid = us.filter(u => mastery(unitCards(u), unitGaps(u)).k === 'solid').length, none = us.filter(u => !unitCards(u).length).length;
+  const all = us.length, solid = us.filter(u => unitMastery(u).k === 'solid').length, none = us.filter(u => !unitCards(u).length).length;
   const autoN = Object.values(DB.lomap).reduce((t, m) => t + arr(m.cards).filter(c => c.by !== 'you' && N()[c.id]).length, 0);
   const photos = spotterItems().length;
   const skippedN = S.pick(units(official()), { ...examOpts, skipped: true }, isSkipped).length;
@@ -212,7 +232,7 @@ function examView() {
       ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>
     ${Object.keys(tree).sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b)).map(t => {
       const subs = tree[t], n = Object.values(subs).flat();
-      const ok = n.filter(u => mastery(unitCards(u), unitGaps(u)).k === 'solid').length;
+      const ok = n.filter(u => unitMastery(u).k === 'solid').length;
       return `<section class="topic"><h3><a href="#/topic/${encodeURIComponent(t)}">${esc(t)}</a> <span class="muted-note">${ok}/${n.length} solid</span></h3>
         ${Object.keys(subs).sort().map(s => `${s ? `<h4>${esc(s)}</h4>` : ''}<ul class="lo-list">${subs[s].map(u => loBlock(u, { showWeek: true })).join('')}</ul>`).join('')}</section>`;
     }).join('')}`;
@@ -330,6 +350,7 @@ function onClick(e) {
   if (d.loOpen) { focusFor = d.lo ? { id: d.loOpen, lo: d.lo } : null; location.hash = '#/card/' + d.loOpen; return; }
   if (d.loOk) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.loOk); if (c) { c.by = 'you'; delete c.session; } });
   if (d.loRm) return saveMap(d.lo, doc => { doc.cards = doc.cards.filter(x => x.id !== d.loRm); if (!doc.removed.includes(d.loRm)) doc.removed.push(d.loRm); });
+  if (d.loLine) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.card); if (c) c.lines = arr(c.lines).filter(k => k !== d.loLine); doc.removedLines = [...new Set([...arr(doc.removedLines), d.card + '|' + d.loLine])]; });
   if (d.loQuiz) return API.startQuiz(d.loQuiz.split(',').filter(id => N()[id]), d.title);
   if (d.loAsk) { const o = DB.objectives[d.loAsk]; if (o) { location.hash = '#/map'; setTimeout(() => API.askQuestion(o.text), 50); } return; }
   if (d.loPractice) return practice(d.loPractice.split(','));
