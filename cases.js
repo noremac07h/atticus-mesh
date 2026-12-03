@@ -127,6 +127,15 @@ function linesOf(oid) {
 }
 // The objectives inside a combined one that have no line of their own.
 const unitShort = u => u.members.length < 2 ? [] : u.members.filter(o => !linesOf(o.id).length);
+/* Quiz on an objective (or several): only its own lines, less any that look wrong. */
+function loParts(oids) {
+  const want = new Map();
+  for (const id of oids) { const o = DB.objectives[id]; if (!o) continue; const bad = new Set(wrongOf(o).map(w => w.line));
+    for (const g of linesOf(id)) for (const l of g.lines) { const k = lineKey(l.section, l.sub, l.text); if (!bad.has(g.c.id + '|' + k)) { if (!want.has(g.c.id)) want.set(g.c.id, new Set()); want.get(g.c.id).add(k); } } }
+  const out = {}; for (const [id, set] of want) { const p = window.MeshLoQuiz.parts(API.quizChunks(id), set, MeshPics.clean); if (p.length) out[id] = p; }
+  return out;
+}
+function loQuiz(oids, title) { const p = loParts(oids), ids = Object.keys(p); if (!ids.length) return API.toast('No lines in your notes fit this yet.'); return API.startQuiz(ids, title, p); }
 function loLines(u) {
   const per = u.members.map(o => ({ o, got: linesOf(o.id) })).filter(x => x.got.length); if (!per.length) return '';
   const n = new Set(per.flatMap(x => x.got.flatMap(g => g.lines.map(l => g.c.id + l.section + l.sub + l.text)))).size;
@@ -171,7 +180,7 @@ function chip(c, oid) {
 }
 function loActions(ids, cards, text, canSkip) {
   const has = cards.length > 0, off = ids.every(isSkipped);
-  return `<div class="lo-acts">${has ? `<button class="btn" data-lo-quiz="${esc(cards.map(c => c.id).join(','))}" data-title="${esc(text.slice(0, 60))}">Quiz</button>` : ''}
+  return `<div class="lo-acts">${has && ids.some(id => linesOf(id).length) ? `<button class="btn" data-lo-quiz="${esc(ids.join(','))}" data-title="${esc(text.slice(0, 60))}">Quiz</button>` : ''}
     <button class="btn" data-lo-ask="${esc(ids[0])}">Study view</button>
     <button class="btn" data-lo-practice="${esc(ids.join(','))}">Practice question</button>
     <button class="linkbtn" data-lo-link="${esc(ids[0])}">+ Link a card</button>${canSkip ? `<button class="linkbtn" data-lo-skip="${esc(ids.join(','))}" data-on="${off ? '' : '1'}">${off ? 'Needed after all' : 'Not needed'}</button>` : ''}</div>`;
@@ -566,7 +575,7 @@ function topicView(name) {
   const ids = [...new Set(us.flatMap(u => unitCards(u).map(c => c.id)))];
   const subs = [...new Set(us.map(u => unitTopic(u).subtheme).filter(Boolean))];
   return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a> › Topic</p><h2>${esc(name)}</h2><p class="sub">${Object.keys(byWeek).length} pass${Object.keys(byWeek).length === 1 ? '' : 'es'} through it${subs.length ? ' · ' + subs.map(esc).join(', ') : ''}</p></div>
-    ${ids.length ? `<div class="lo-acts"><button class="btn-accept" data-lo-quiz="${esc(ids.join(','))}" data-title="${esc(name)}">Quiz the whole topic</button></div>` : ''}</header>
+    ${ids.length ? `<div class="lo-acts"><button class="btn-accept" data-lo-quiz="${esc(us.flatMap(u => u.members.map(o => o.id)).join(','))}" data-title="${esc(name)}">Quiz the whole topic</button></div>` : ''}</header>
     <ol class="timeline">${Object.keys(byWeek).map(Number).sort((a, b) => a - b).map(w => { const c = caseList().find(x => x.week === w);
       return `<li><div class="tl-wk"><a href="#/case/${esc(c ? c.id : '')}">Week ${w}</a>${c && c.name ? `<span>${esc(c.name)}</span>` : ''}</div><ul class="lo-list">${byWeek[w].map(u => loBlock(u)).join('')}</ul></li>`; }).join('')}</ol>`;
 }
@@ -659,7 +668,7 @@ function onClick(e) {
   if (d.loAnki) return saveMap(d.lo, doc => { doc.ankiRemoved = [...new Set([...arr(doc.ankiRemoved), d.loAnki])]; doc.anki = arr(doc.anki).filter(a => a.n !== d.loAnki); });
   if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });
   if (d.loLine) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.card); if (c) c.lines = arr(c.lines).filter(k => k !== d.loLine); doc.removedLines = [...new Set([...arr(doc.removedLines), d.card + '|' + d.loLine])]; });
-  if (d.loQuiz) return API.startQuiz(d.loQuiz.split(',').filter(id => N()[id]), d.title);
+  if (d.loQuiz) return loQuiz(d.loQuiz.split(','), d.title);
   if (d.loAsk) { const o = DB.objectives[d.loAsk]; if (o) { location.hash = '#/map'; setTimeout(() => API.askQuestion(o.text), 50); } return; }
   if (d.loPractice) return practice(d.loPractice.split(','));
   if (d.exam) { examOpts.exam = d.exam; examOpts.area = 'both'; examOpts.skipped = false; lastHTML = ''; schedule(); return; }
@@ -741,12 +750,13 @@ function decoratePanel(id, panel) {
 }
 
 /* ---------- Exam-format practice: SAQ or SBA on an objective, marked ---------- */
-const notesText = ids => ids.slice(0, 8).map(id => { const n = N()[id]; return `${n.label}:\n` + n.sections.map(sc => `  ${sc.title}: ` + [...sc.points, ...sc.sub.flatMap(x => x.points)].filter(p => !API.isSlide(p)).map(API.cleanPt).join(' / ')).join('\n'); }).join('\n\n');
+const notesText = p => [...Object.entries(p.parts).slice(0, 12).map(([id, ps]) => `${N()[id].label}:\n` + ps.map(c => `  ${c.sec}${c.sub ? ' › ' + c.sub : ''}: ${c.points.join(' / ')}`).join('\n')),
+  ...(f => f.length ? ['Facts they know from Anki:\n' + [...new Set(f)].slice(0, 20).map(t => '  ' + t).join('\n')] : [])(p.los.flatMap(o => arr(mapOf(o.id).anki).filter(a => !wrongOf(o).some(w => w.line.startsWith(`anki|${a.n}|`))).map(a => String(a.t))))].join('\n\n');
 let prac = null;
 async function practice(oids) {
   const los = oids.map(id => DB.objectives[id]).filter(Boolean); if (!los.length) return;
-  const cards = [...new Set(los.flatMap(o => cardsOf(o.id).map(c => c.id)))];
-  prac = { los, cards, format: null, q: null, answers: [], result: null };
+  const parts = loParts(oids), cards = Object.keys(parts);
+  prac = { los, cards, parts, format: null, q: null, answers: [], result: null };
   API.openBox(); drawPractice();
 }
 function drawPractice(msg = '') {
@@ -781,7 +791,7 @@ function drawPractice(msg = '') {
       ? 'an SAQ: a short clinical vignette, then 2 to 4 parts worth 1 or 2 marks each. Reply {"stem": "", "parts": [{"q": "", "marks": 1, "answer": "model answer", "points": ["each marking point"]}]}'
       : 'an SBA: a clinical vignette and a question with five options, one best answer. Reply {"stem": "", "options": ["", "", "", "", ""], "answer": 0, "explanation": "why it is right and the others are not"}';
     try {
-      const out = await API.sample.json(`Write one exam practice question for a Year 1 graduate-entry medical student (University of Limerick, ${p.los.every(o => o.kind === 'official' && S.area(o) === 'professional') ? 'BM4021 Professional Competencies' : 'BM4001'}) on this learning objective:\n- ${lo}\n\nTheir own notes on it (for level and focus; the question may test what the objective asks even where the notes are thin):\n${notesText(p.cards) || '(no notes yet)'}\n\nWrite ${fmt}. Make it a new question, never a known past-paper one. Reply with only the JSON.`, { modelTier: 'default', op: 'practice' });
+      const out = await API.sample.json(`Write one exam practice question for a Year 1 graduate-entry medical student (University of Limerick, ${p.los.every(o => o.kind === 'official' && S.area(o) === 'professional') ? 'BM4021 Professional Competencies' : 'BM4001'}) on this learning objective:\n- ${lo}\n\nTheir own notes on it (for level and focus; the question may test what the objective asks even where the notes are thin):\n${notesText(p) || '(no notes yet)'}\n\nWrite ${fmt}. Make it a new question, never a known past-paper one. Reply with only the JSON.`, { modelTier: 'default', op: 'practice' });
       if (p !== prac) return;
       const ok = p.format === 'saq' ? out && arr(out.parts).length : out && arr(out.options).length === 5 && Number.isInteger(out.answer);
       if (!ok) { p.format = null; return drawPractice('The question came back in an unexpected format. Try again.'); }

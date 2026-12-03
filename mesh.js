@@ -2610,22 +2610,30 @@ function cardRecall(id) {
 }
 // ----- Quiz -----
 let quiz = null;
-async function startQuiz(ids, title) {
-  ids = ids.filter(id => N[id] && quizChunks(id).length);
+// Questions for part of a card, kept on this device until those lines change.
+const loadLoQs = () => { try { const x = JSON.parse(localStorage.getItem('meshLoQs') || '{}'); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } };
+const saveLoQs = x => { try { localStorage.setItem('meshLoQs', JSON.stringify(Object.fromEntries(Object.entries(x).slice(-300)))); } catch { /* full or blocked: written again next time */ } };
+// byCard: { card id: parts } asks only those parts (an objective's own lines); without it, whole cards.
+async function startQuiz(ids, title, byCard) {
+  const chunksOf = id => byCard ? byCard[id] || [] : quizChunks(id);
+  ids = ids.filter(id => N[id] && chunksOf(id).length);
   if (!ids.length) { toast('Nothing to quiz on yet.'); return; }
   lastFocus = document.activeElement; modal.hidden = false; lastErr = '';
   const items = [];
-  for (const id of ids) for (const c of quizChunks(id)) items.push({ id, ...c });
+  for (const id of ids) for (const c of chunksOf(id)) items.push({ id, ...c });
   quiz = { ids, title: title || (ids.length === 1 ? N[ids[0]].label : `${N[ids[0]].label} and ${ids.length - 1} more`), items: items.slice(0, 60), i: 0, revealed: false, ticks: new Set(), missed: {}, preparing: true };
   box.innerHTML = `<h2 id="m-title">🧠 Quiz: ${esc(quiz.title)}</h2><p class="muted-note">Writing questions from your notes…</p>`;
   // Questions are written once per card from your notes and kept until the card changes.
-  const need = ids.filter(id => { const q = N[id].quizQs; return !(q && q.sig === qSig(quizChunks(id))); }).slice(0, 8);
+  const whole = id => !byCard || qSig(chunksOf(id)) === qSig(quizChunks(id)), asked = quiz.qs = {};
+  const kept = byCard ? loadLoQs() : {};
+  const need = ids.filter(id => { if (whole(id)) { const q = N[id].quizQs; return !(q && q.sig === qSig(quizChunks(id))); } const q = kept[id + '#' + qSig(chunksOf(id))]; if (q) asked[id] = q; else asked[id] = {}; return !q; }).slice(0, 8);
   if (need.length && sample && mode === 'mine') {
     try {
-      const blocks = need.map((id, j) => `CARD c${j + 1}: ${N[id].label}\n` + quizChunks(id).map((c, k) => `  q${k + 1} [${c.sec}${c.sub ? ' › ' + c.sub : ''}]\n${c.points.map(p => '    • ' + p).join('\n')}`).join('\n')).join('\n\n');
+      const blocks = need.map((id, j) => `CARD c${j + 1}: ${N[id].label}\n` + chunksOf(id).map((c, k) => `  q${k + 1} [${c.sec}${c.sub ? ' › ' + c.sub : ''}]\n${c.points.map(p => '    • ' + p).join('\n')}`).join('\n')).join('\n\n');
       const out = await sample.json(`Write one exam-style recall question for each numbered part of a medical student's study notes.\n\n${blocks}\n\nRules: each question must be fully answerable from that part's bullet points alone, and ask for all of them together (e.g. "What are the three steps of bone lesion formation in multiple myeloma?", "Which cytokines does a TH2 cell make, and what do they do?"). Never ask about anything not in the bullets. Never give the answer away. One sentence each.\nReply with only JSON: {"c1": {"q1": "", "q2": ""}}`, { modelTier: 'quick' });
       const ops = [];
-      need.forEach((id, j) => { const got = out && out['c' + (j + 1)]; if (!got) return; const qs = {}; quizChunks(id).forEach((c, k) => { const t = str(got['q' + (k + 1)], 300); if (t) qs[c.key] = t; }); if (Object.keys(qs).length) ops.push(['concepts', id, { quizQs: { sig: qSig(quizChunks(id)), qs } }, 'update']); N[id].quizQs = { sig: qSig(quizChunks(id)), qs }; });
+      need.forEach((id, j) => { const got = out && out['c' + (j + 1)]; if (!got) return; const qs = {}; chunksOf(id).forEach((c, k) => { const t = str(got['q' + (k + 1)], 300); if (t) qs[c.key] = t; }); if (!whole(id)) { asked[id] = qs; if (Object.keys(qs).length) kept[id + '#' + qSig(chunksOf(id))] = qs; return; } if (Object.keys(qs).length) ops.push(['concepts', id, { quizQs: { sig: qSig(quizChunks(id)), qs } }, 'update']); N[id].quizQs = { sig: qSig(quizChunks(id)), qs }; });
+      if (byCard) saveLoQs(kept);
       if (ops.length) writeMany(ops).catch(() => {});
     } catch (e) { /* fall back to plain prompts */ }
   }
@@ -2634,7 +2642,7 @@ async function startQuiz(ids, title) {
 function stepQuiz() {
   const q = quiz; if (!q) return;
   if (q.i >= q.items.length) return quizDone();
-  const it = q.items[q.i], qs = N[it.id] && N[it.id].quizQs && N[it.id].quizQs.qs, text = (qs && qs[it.key]) || defaultQ(it.id, it);
+  const it = q.items[q.i], qs = N[it.id] && N[it.id].quizQs && N[it.id].quizQs.qs, text = ((q.qs && q.qs[it.id]) || qs || {})[it.key] || defaultQ(it.id, it);
   const W = Object.fromEntries(weakLines(it.id));
   box.innerHTML = `<div class="qz-top"><span class="wc-kicker">🧠 ${esc(q.title)} · ${q.i + 1} of ${q.items.length}</span><button class="wc-x" data-q="stop" aria-label="Stop quiz">×</button></div>
     <div class="qz-bar"><i style="width:${Math.round(100 * q.i / q.items.length)}%"></i></div>
@@ -2649,7 +2657,9 @@ async function quizDone() {
   for (const id of q.ids) {
     const mine = q.items.filter(it => it.id === id); if (!mine.length || !N[id]) continue;
     const lines = q.missed[id] || [], parts = new Set(lines.map(l => l.key)).size, done = mine.filter(it => !it.skipped).length; if (!done) continue;
-    const quizDoc = scheduleCard(id, mine.filter(it => !it.skipped).map(it => ({ key: it.key, grade: MeshFSRS.gradeFromMisses(lines.filter(l => l.key === it.key).length, it.points.length) })), now,
+    const gr = MeshLoQuiz.graded(mine, lines, MeshFSRS.gradeFromMisses);
+    if (!gr.length) { rows.push({ id, done, parts, due: null }); continue; }
+    const quizDoc = scheduleCard(id, gr, now,
       { at: now, parts: done, missedParts: parts, lines: lines.map(l => l.text) });
     ops.push(['concepts', id, { quiz: quizDoc }, 'update']); N[id].quiz = quizDoc;
     const due = quizDoc.due;
@@ -2661,7 +2671,7 @@ async function quizDone() {
   if (!q.practice && window.__palace && window.__palace.meshWeak) for (const id of Object.keys(q.missed)) { const ls = q.missed[id].map(l => l.text), sc = palScenesFor(id).map(x => x.id); if (ls.length && sc.length) window.__palace.meshWeak(sc, ls).catch(() => {}); }
   const missedAll = Object.entries(q.missed).flatMap(([id, ls]) => ls.map(l => ({ id, ...l })));
   box.innerHTML = `<h2 id="m-title">🧠 Quiz done</h2>
-    <ul class="qz-res">${rows.map(r => `<li><b>${esc(N[r.id].label)}</b><span>${r.parts ? `${r.done - r.parts} of ${r.done} parts solid` : `All ${r.done} parts solid`} · next review ${esc(whenDays(r.due))}</span></li>`).join('')}</ul>
+    <ul class="qz-res">${rows.map(r => `<li><b>${esc(N[r.id].label)}</b><span>${r.parts ? `${r.done - r.parts} of ${r.done} parts solid` : `All ${r.done} parts solid`} · ${r.due ? `next review ${esc(whenDays(r.due))}` : 'only some lines asked: review date unchanged'}</span></li>`).join('')}</ul>
     ${missedAll.length ? `<p class="label">What you missed</p><ul class="qz-ans missed">${missedAll.slice(0, 20).map(m => `<li>${linkify(m.text, m.id, 'none')} <span class="muted-note">(${esc(N[m.id].label)})</span></li>`).join('')}</ul>` : '<p class="sub">Nothing missed. Nice.</p>'}
     <div class="m-foot"><span class="note">Missed parts come back tomorrow; parts you know are spaced further out each time.</span>${missedAll.length ? '<button class="btn" data-q="again">Quiz the missed parts again</button>' : ''}<button class="btn-accept" data-q="close">Done</button></div>`;
   q.finished = missedAll;
@@ -2683,7 +2693,7 @@ box.addEventListener('click', e => {
     // Only the missed lines, right now; this round doesn't change the schedule again.
     const byKey = {}; q.finished.forEach(m => { const k = m.id + '#' + m.key; (byKey[k] ||= { id: m.id, key: m.key, points: [] }).points.push(m.text); });
     const items = Object.values(byKey).map(x => { const c = quizChunks(x.id).find(c => c.key === x.key) || { sec: '', sub: '' }; return { ...c, id: x.id, key: x.key, points: x.points }; });
-    quiz = { ids: [], title: 'Missed parts', items, i: 0, revealed: false, ticks: new Set(), missed: {}, practice: true };
+    quiz = { ids: [], qs: {}, title: 'Missed parts', items, i: 0, revealed: false, ticks: new Set(), missed: {}, practice: true };
     stepQuiz();
   }
 });
