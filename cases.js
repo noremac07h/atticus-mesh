@@ -189,16 +189,19 @@ function loPage(key) {
   const u = units(official()).find(x => x.key === key || x.members.some(o => o.id === key));
   if (!u) return '<p class="sub">That objective isn’t here any more. <a href="#/exam">Back to the exam view</a></p>';
   const c = coverage(u), t = unitTopic(u), seen = new Set();
-  const text = ref => { const [card, sec, sub, ...r] = ref.split('|'), l = N()[card] && MeshPics.lines(N()[card].sections).find(x => !x.head && lineKey(x.section, x.sub, x.text) === [sec, sub, ...r].join('|')); return l ? { card, sub: l.sub, text: l.text } : null; };
+  const anki = u.members.flatMap(o => arr(mapOf(o.id).anki).map(a => ({ o, a })));
+  const ankiTag = (o, a) => `<span class="auto-tag">From Anki${a.review ? ' · review' : ''}</span> <button class="lo-x" data-lo-anki="${esc(a.n)}" data-lo="${esc(o.id)}" aria-label="This card doesn't answer this objective">✕</button>`;
+  const text = ref => { const [card, sec, sub, ...r] = ref.split('|'); if (card === 'anki') { const x = anki.find(y => y.a.n === sec); return x ? { text: x.a.t, x } : null; } const l = N()[card] && MeshPics.lines(N()[card].sections).find(x => !x.head && lineKey(x.section, x.sub, x.text) === [sec, sub, ...r].join('|')); return l ? { card, sub: l.sub, text: l.text } : null; };
   const point = (o, p) => { const ls = arr(p.lines).map(r => { const l = text(r); if (l) seen.add(r); return l; }).filter(Boolean);
     return `<section class="lo-point"><h4>${esc(p.t)} <span class="ms mk-${esc(p.s)}">${esc({ missing: 'Missing', mentioned: 'Mentioned', explained: 'Explained' }[p.s] || '')}</span></h4>
-      ${ls.length ? `<ul>${ls.map(l => `<li>${l.sub ? `<b>${esc(l.sub)}:</b> ` : ''}${esc(l.text)} <button class="lo-src" data-lo-open="${esc(l.card)}" data-lo="${esc(o.id)}">${esc(N()[l.card].label)}</button></li>`).join('')}</ul>` : ''}
+      ${ls.length ? `<ul>${ls.map(l => `<li>${l.sub ? `<b>${esc(l.sub)}:</b> ` : ''}${esc(l.text)} ${l.x ? ankiTag(l.x.o, l.x.a) : `<button class="lo-src" data-lo-open="${esc(l.card)}" data-lo="${esc(o.id)}">${esc(N()[l.card].label)}</button>`}</li>`).join('')}</ul>` : ''}
       ${p.s === 'explained' ? '' : `<div class="lo-hole"><b>${p.s === 'missing' ? 'Missing' : 'Not explained yet'}:</b> ${esc(p.need || p.t)}<div class="lo-acts"><button class="btn" data-lo-add="${esc(o.id)}" data-gap="${esc(p.t + (p.need ? ': ' + p.need : ''))}">Add what I know</button><button class="linkbtn" data-lo-deep="${esc(p.t)}" data-lo="${esc(o.id)}">Too deep</button></div></div>`}</section>`; };
   const body = u.members.map(o => { const judged = !!mapOf(o.id).pointsSig;
     return `${u.members.length > 1 ? `<h3>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></h3>` : ''}${judged ? pointsOf(o).map(p => point(o, p)).join('') : `<p class="muted-note">Not checked point by point yet: Atticus does this in the background.</p><button class="btn" data-lo-add="${esc(o.id)}" data-gap="">Add what I know</button>`}`; }).join('');
   const rest = u.members.flatMap(o => linesOf(o.id).flatMap(g => g.lines.map(l => ({ card: g.c.id, o, l, ref: g.c.id + '|' + lineKey(l.section, l.sub, l.text) })))).filter((x, i, all) => !seen.has(x.ref) && all.findIndex(y => y.ref === x.ref) === i);
   return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a>${t.topic ? ` › <a href="#/topic/${encodeURIComponent(t.topic)}">${esc(t.topic)}</a>` : ''}</p><h2>${esc(u.text)}</h2><p class="sub">${c ? `${c.done} of ${c.all.length} points explained` : 'Not checked yet'}</p></div></header>
     ${tickRow(u)}${body}
+    ${((more) => more.length ? `<details class="lo-members lo-lines lo-anki"><summary>More from Anki (${more.length} fact${more.length === 1 ? '' : 's'})</summary><ul>${more.map(({ o, a }) => `<li>${esc(a.t)} ${ankiTag(o, a)}</li>`).join('')}</ul></details>` : '')(anki.filter(({ a }, i) => ![...seen].some(r => r.startsWith(`anki|${a.n}|`)) && anki.findIndex(y => y.a.n === a.n) === i))}
     ${rest.length ? `<details class="lo-members lo-lines"><summary>Also in your notes (${rest.length} line${rest.length === 1 ? '' : 's'})</summary><ul>${rest.map(x => `<li>${x.l.sub ? `<b>${esc(x.l.sub)}:</b> ` : ''}${esc(x.l.text)} <button class="lo-src" data-lo-open="${esc(x.card)}" data-lo="${esc(x.o.id)}">${esc(N()[x.card].label)}</button> <button class="lo-x" data-lo-line="${esc(lineKey(x.l.section, x.l.sub, x.l.text))}" data-card="${esc(x.card)}" data-lo="${esc(x.o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul></details>` : ''}
     <details class="lo-fold"><summary>Cards, quiz and practice</summary><ul class="lo-list">${loBlock(u, { showWeek: true, plain: true })}</ul></details>`;
 }
@@ -453,6 +456,7 @@ function onClick(e) {
   if (d.loTick) { d.loTick.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.examKnown = { by: 'you', at: new Date().toISOString() }; else delete doc.examKnown; })); return; }
   if (d.loAdd) return addKnown(d.loAdd, d.gap);
   if (d.loTest) return testMe(d.loTest.split(','));
+  if (d.loAnki) return saveMap(d.lo, doc => { doc.ankiRemoved = [...new Set([...arr(doc.ankiRemoved), d.loAnki])]; doc.anki = arr(doc.anki).filter(a => a.n !== d.loAnki); });
   if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });
   if (d.loLine) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.card); if (c) c.lines = arr(c.lines).filter(k => k !== d.loLine); doc.removedLines = [...new Set([...arr(doc.removedLines), d.card + '|' + d.loLine])]; });
   if (d.loQuiz) return API.startQuiz(d.loQuiz.split(',').filter(id => N()[id]), d.title);
