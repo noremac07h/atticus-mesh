@@ -1,0 +1,53 @@
+/* Study plan views: the learning order (what comes first so the next thing makes sense). Names only, no notes. */
+(function (root) {
+  const CHAINS = [
+    ['Cells and genes', ['Chromosome and DNA organisation', 'DNA, RNA and gene expression', 'Protein structure', 'Cell division and meiosis', 'Karyotype and chromosomal abnormalities']],
+    ['Drug basics', ['Pharmacokinetics', 'Pharmacodynamics', 'Drug interactions', 'Prescribing in older adults', 'Prescribing in pregnancy and lactation']],
+    ['Blood', ['Blood components', 'Haemoglobin', 'Spleen', 'Anaemia', 'Haemoglobinopathies', 'Sickle cell disease']],
+    ['Immunity and repair', ['Lymphatic system', 'Lymphoedema and tissue drainage', 'Innate immunity', 'Inflammatory cells', 'Phagocytosis', 'Acute inflammation', 'Cytokines', 'Fever', 'Immunoglobulins', 'Antibody production', 'Tolerance', 'Neuroimmune interactions', 'Repair and regeneration']],
+    ['Microbes and infection', ['Bacteriology', 'Virology', 'Antimicrobial drugs', 'Antimicrobial resistance', 'Lung and pleural anatomy', 'Histology of the respiratory tract', 'Pneumonia', 'Lobar pneumonia', 'Chest radiology', 'Respiratory examination']],
+    ['Cancer', ['Cell cycle and neoplasia', 'Language of neoplasia', 'Benign versus malignant tumours', 'Tumour classification', 'Tumour spread and staging', 'Cancer diagnosis', 'Cancer treatment', 'Treatment and cure', 'Multiple myeloma', 'Amyloidosis']],
+    ['Skin', ['Skin structure', 'Skin ulcers', 'Skin cancers']],
+    ['Reproductive system', ['Pelvis and pelvic floor anatomy', 'Reproductive anatomy overview', 'Male reproductive anatomy and abnormalities', 'Histology of reproductive organs', 'Hormonal control of reproduction', 'Menstrual cycle', 'Ovarian disorders and PMOS', 'Contraception', 'Sexually transmitted infections and PID', 'Subfertility', 'Assisted reproduction', 'Benign breast disease']],
+    ['From egg and sperm to baby', ['Spermatogenesis', 'Oogenesis and ovary', 'Fertilisation and early development', 'Bilaminar disc and germ layers', 'Placenta and extra-embryonic structures', 'Gastrulation and neurulation', 'Folding', 'Body cavities and serous membranes', 'Somites and pharyngeal arches', 'Face development', 'Heart development', 'Limb and vertebral development', 'Neural tube defects', 'Teratogens']],
+    ['Pregnancy and screening', ['Antenatal care', 'Investigations in pregnancy', 'Antenatal screening and diagnosis', 'Down syndrome', 'Miscarriage', 'Maternity and childcare in Ireland', 'Developmental milestones']],
+    ['Nerves and muscle', ['Organisation of the nervous system', 'Neurophysiology', 'Peripheral nerves', 'Neuromuscular junction and myasthenia gravis', 'Eyelid and ocular motility', 'Pain', 'Pain management', 'Balance and gait']],
+    ['Ear and hearing', ['Anatomy and physiology of the ear', 'Clinical examination of hearing', 'Hearing impairment', 'Tinnitus', 'Psychosocial aspects of hearing loss']],
+    ['Bones and limbs', ['Bone physiology', 'Anatomy of the limbs', 'Back anatomy', 'Fractures', 'Osteoporosis', 'Bone infection']],
+  ];
+  const at = new Map();
+  CHAINS.forEach(([name, subs], c) => subs.forEach((s, i) => at.set(s.toLowerCase(), { chain: name, n: c * 100 + i })));
+  /* Where a subtheme comes; one not in the list goes last, under its own topic. */
+  const place = (topic, subtheme) => at.get(String(subtheme || '').toLowerCase()) || { chain: topic || 'Not sorted yet', n: 1e6 };
+  const weekOf = id => { const m = /^(?:lo|hist|mini|anat|recap)-(\d+)/.exec(id || ''); return m ? +m[1] : 0; };
+  const kindOf = id => /^hist/.test(id) ? 'Histology' : /^mini/.test(id) ? 'Mini cases' : /^(anat|recap)/.test(id) ? 'Anatomy lists' : 'Mixed review';
+  /* Sections [{ name, rows }]. units: [{ key, text, week, topic, subtheme, ids, known }]; days: the saved plan. */
+  function views(view, units, days) {
+    const when = new Map(), other = new Map();
+    for (const d of days) for (const i of d.items || []) {
+      if ((i.los || []).length) { for (const id of i.los) if (!when.has(id)) when.set(id, d.date); continue; }
+      const id = String(i.id || '').split('+')[0]; if (!id) continue;
+      const o = other.get(id);
+      if (o) { o.minutes += i.minutes || 0; o.done = o.done && !!i.done; } else other.set(id, { id, title: i.title, link: i.link, minutes: i.minutes || 0, done: !!i.done, date: d.date });
+    }
+    const los = units.map(u => ({ ...u, lo: true, title: u.text, link: '#/lo/' + encodeURIComponent(u.key), done: !!u.known, date: u.ids.map(i => when.get(i)).filter(Boolean).sort()[0] || '' }));
+    const extra = [...other.values()], out = new Map(), add = (name, n, row) => { if (!out.has(name)) out.set(name, { name, n, rows: [] }); const s = out.get(name); s.n = Math.min(s.n, n); s.rows.push(row); };
+    const KIND = ['anat', 'hist', 'mini', 'recap', 'mixed'], rank = x => x.lo ? (/anatomy/.test(x.area || '') ? 1 : 0) : 2 + KIND.findIndex(k => x.id.startsWith(k));
+    if (view === 'week') {
+      for (const u of los) add(u.week ? 'Week ' + u.week : 'No week', u.week || 99, u);
+      for (const x of extra) { const w = weekOf(x.id); add(w ? 'Week ' + w : 'Last', w || 999, x); }
+      for (const s of out.values()) s.rows.sort((a, b) => rank(a) - rank(b));
+    } else {
+      const names = [...new Set(los.map(u => u.topic || 'Not sorted yet'))].sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b));
+      for (const u of los) {
+        if (view === 'topic') add(u.topic || 'Not sorted yet', names.indexOf(u.topic || 'Not sorted yet'), u);
+        else { const p = place(u.topic, u.subtheme); u.n = p.n; add(p.chain, p.n, u); }
+      }
+      for (const s of out.values()) s.rows.sort((a, b) => view === 'topic' ? (a.subtheme || '').localeCompare(b.subtheme || '') || a.week - b.week : a.n - b.n || a.week - b.week);
+      for (const x of extra) add(kindOf(x.id), 2e6 + ['Anatomy lists', 'Histology', 'Mini cases', 'Mixed review'].indexOf(kindOf(x.id)), x);
+    }
+    return [...out.values()].sort((a, b) => a.n - b.n);
+  }
+  root.MeshPlan = { views, place, CHAINS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.MeshPlan;
+})(typeof window !== 'undefined' ? window : globalThis);

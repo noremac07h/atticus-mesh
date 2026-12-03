@@ -50,14 +50,22 @@ function watch() {
   }
   return true;
 }
-let STUDY = null;
+let STUDY = null, planMode = 'day';
 const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
 /* The whole study plan, made by Atticus from what is left. Ticking is on Today's list; real results tick by themselves. */
 function planView() {
   const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
   const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
   const left = days.filter(d => d.date >= today), hm = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
-  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>
+  const dayName = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const seg = `<div class="seg hub-tabs" role="group" aria-label="View">${[['day', 'Day'], ['topic', 'Topic'], ['order', 'Learning order'], ['week', 'Week']].map(([k, l]) => `<button data-plan-view="${k}" aria-pressed="${planMode === k}">${l}</button>`).join('')}</div>`;
+  if (planMode !== 'day') {
+    const us = S.pick(units(official()), { ...examOpts, exam: 'december', area: 'both', skipped: false }, isSkipped).map(u => ({ key: u.key, text: u.text, week: Math.min(...u.members.map(o => Number(o.week) || 99)), area: u.members[0].area, ...unitTopic(u), ids: u.members.map(o => o.id), known: !!examTick(u) }));
+    const row = r => { const st = r.done ? 'Done' : [dayName(r.date), r.lo ? '' : hm(Number(r.minutes) || 0)].filter(Boolean).join(' · '), ok = r.lo || /^#\/[a-z/0-9]+$/.test(r.link || ''); return `<li class="lo lo-row ${r.done ? 'ms-row-solid' : ''}">${ok ? `<a href="${esc(r.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(r.title)}</span><span class="muted-note">${esc(st)}</span></span>${ok ? '</a>' : '</span>'}</li>`; };
+    return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
+      ${window.MeshPlan.views(planMode, us, days).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
+  }
+  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
     ${left.map(d => { const items = arr(d.items), t = items.filter(i => !i.done).reduce((n, i) => n + (Number(i.minutes) || 0), 0);
       return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${hm(t)} left</span></h3><ul class="lo-list">${items.map(i => `<li class="lo lo-row ${i.done ? 'ms-row-solid' : ''}">${/^#\/[a-z/0-9]+$/.test(i.link || '') ? `<a href="${esc(i.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(i.title)}</span><span class="muted-note">${i.done ? 'Done' : hm(Number(i.minutes) || 0)}${i.depth && !i.done ? ' · ' + esc(i.depth) : ''}</span></span>${/^#\/[a-z/0-9]+$/.test(i.link || '') ? '</a>' : '</span>'}</li>`).join('')}</ul></section>`; }).join('')}`;
 }
@@ -628,6 +636,7 @@ function onClick(e) {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
+  if (d.planView) { planMode = d.planView; lastHTML = ''; schedule(); return; }
   if (d.caseTab) { caseTab = d.caseTab; lastHTML = ''; schedule(); return; }
   if (d.loOpen) { focusFor = d.lo ? { id: d.loOpen, lo: d.lo } : null; location.hash = '#/card/' + d.loOpen; return; }
   if (d.loOk) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.loOk); if (c) { c.by = 'you'; delete c.session; } });
