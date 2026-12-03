@@ -22,3 +22,8 @@ test('kept lines are left out', () => {
   assert.equal(find({ c: {} }, [flag], lines).length, 1);
   assert.equal(find({ c: {} }, [{ ...flag, keptLines: ['c|S||taste from the posterior two-thirds of the tongue'] }], lines).length, 0);
 });
+
+test('a line right in the correction itself is not called wrong', () => {
+  const f = { status: 'accepted', wrong: 'There are no blood vessels in the dermis or the epidermis', fixed: 'There are no blood vessels in the epidermis; the dermis is vascular', point: 'No blood vessels in dermis or epidermis; nourished by underlying vasculature', pointFixed: 'No blood vessels in the epidermis; it is nourished by the underlying dermal vasculature' };
+  assert.equal(globalThis.MeshCorrections.still('Epidermis: avascular (no blood vessels), so it is nourished by the underlying vasculature', f), false);
+});

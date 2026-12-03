@@ -7,11 +7,14 @@ const STOP = new Set(['the', 'and', 'all', 'are', 'every', 'for', 'with', 'that'
 const words = t => new Set((String(t || '').toLowerCase().match(/\p{L}+|\d+(?:\.\d+)*/gu) || []).filter(w => /\d/.test(w) || (w.length > 2 && !STOP.has(w))).map(w => w.slice(0, 6)));
 function still(line, flag) {
   if (!flag || flag.status && flag.status !== 'accepted' || !flag.fixed) return false;
-  const h = words(line), fixed = words(flag.fixed);
-  return [flag.wrong, flag.point].some(src => {
+  // Each wrong wording against its own right one; a word either right one uses is never the mistake,
+  // and one of the words must be in what they marked wrong.
+  const h = words(line), either = new Set([...words(flag.fixed), ...words(flag.pointFixed)]), said = words(flag.wrong);
+  return [[flag.wrong, flag.fixed], [flag.point, flag.pointFixed || flag.fixed]].some(([src, good]) => {
+    const fixed = words(good);
     const w = words(src); if (w.size < 3 || !h.size) return false;
-    const same = [...w].filter(x => h.has(x)).length, bad = [...w].filter(x => !fixed.has(x));
-    return same >= 0.85 * w.size && same >= 0.6 * h.size && bad.length > 0 && bad.every(x => h.has(x)) && ![...fixed].some(x => !w.has(x) && h.has(x));
+    const same = [...w].filter(x => h.has(x)).length, bad = [...w].filter(x => !either.has(x));
+    return same >= 0.85 * w.size && same >= 0.6 * h.size && bad.length > 0 && (!said.size || bad.some(x => said.has(x))) && bad.every(x => h.has(x)) && ![...fixed].some(x => !w.has(x) && h.has(x));
   });
 }
 /* [{ card, section, sub, text, flag }], one per line; lines they chose to keep are left out. */
