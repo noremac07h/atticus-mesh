@@ -908,3 +908,9 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .ana-row .ana-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ana-row.on .ana-name { opacity: .6; }
 .ana-tick { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: 32px; }
+
+/* Drawn diagrams on objective pages */
+.dg { margin: 8px 0 4px; overflow-x: auto; } .dg svg { max-width: 100%; height: auto; min-width: 280px; }
+.dg-box { fill: none; stroke: var(--ink); stroke-opacity: .45; stroke-width: 1.5; } .dg-miss { fill: none; stroke: var(--flag); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.dg-text { font-size: 13px; fill: var(--ink); } .dg-arrow { fill: none; stroke: var(--ink); stroke-width: 1.4; opacity: .6; } .dg-head { fill: var(--ink); }
+.dg-label { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; } .dg-gap { fill: var(--flag); stroke: none; }
