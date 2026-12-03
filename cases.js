@@ -29,7 +29,7 @@ if (!API) return;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = API.esc;
 const arr = x => Array.isArray(x) ? x : [];
-const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {} };
+const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {}, mini: {}, minians: {} };
 const loaded = new Set();
 let route = { view: '', arg: '' };
 const S = window.MeshScope;
@@ -369,6 +369,7 @@ function examView() {
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
       ${Object.keys(DB.anatomy).length ? '<a class="btn" href="#/anatomy">Anatomy lists</a>' : ''}
+      ${Object.keys(DB.mini).length ? '<a class="btn" href="#/mini">Mini cases</a>' : ''}
       ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>${oldLinesBox()}
     ${Object.keys(tree).sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b)).map(t => {
       const subs = tree[t], n = Object.values(subs).flat();
@@ -425,6 +426,77 @@ async function saveAna(week, kind, item, on) {
   DB.anatick[week] = { id: week, ...data }; schedule();
   try { await API.writeDoc('anatick', week, data); } catch (e) { if (before) DB.anatick[week] = before; else delete DB.anatick[week]; schedule(); }
 }
+
+/* ---------- Mini cases: answer out loud, every question right to be done ----------
+   mesh/mini/w<week> is Atticus's (read from the files); mesh/minians/w<week> { a: {question id: {s, why, ans, …}}, key: {case id: {text, at}}, seen: {case id: at} } is the student's. */
+const MC = window.MiniCases;
+const miniWeeks = () => Object.values(DB.mini).filter(w => examOpts.exam !== 'december' || w.week <= 23).sort((a, b) => a.week - b.week);
+const miniA = w => (DB.minians[w.id] || {}).a || {};
+const miniState = (qs, a) => { const n = MC.tally(qs, a); return n === qs.length ? ['ms-solid', 'Done'] : qs.some(q => a[q.id]) ? ['ms-learning', `In progress (${n} of ${qs.length})`] : ['', 'Not started']; };
+const miniPill = (qs, a) => { const [k, t] = miniState(qs, a); return `<span class="ms ${k}">${t}</span>`; };
+function miniView(arg) {
+  const weeks = miniWeeks();
+  if (!weeks.length) return `<div class="hub-empty"><h2>Mini cases</h2><p>${loaded.has('mini') ? 'Your mini cases appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
+  const [wid, cid] = String(arg || '').split('/'), w = weeks.find(x => x.id === wid), c = w && arr(w.cases).find(x => x.id === cid);
+  const crumb = `<p class="label"><a href="#/exam">Exam view</a>${w ? ' › <a href="#/mini">Mini cases</a>' : ''}${c ? ` › <a href="#/mini/${esc(w.id)}">Week ${esc(w.week)}</a>` : ''}</p>`;
+  if (!w) { const all = weeks.flatMap(x => arr(x.cases).map(y => [x, y])), done = all.filter(([x, y]) => MC.tally(arr(y.questions), miniA(x)) === arr(y.questions).length).length;
+    return `<header class="hub-head"><div>${crumb}<h2>Mini cases</h2><p class="sub">${done} of ${all.length} done. Done means every question answered correctly.</p></div></header><ul class="lo-list">${weeks.map(x => { const qs = arr(x.cases).flatMap(y => arr(y.questions)), d = arr(x.cases).filter(y => MC.tally(arr(y.questions), miniA(x)) === arr(y.questions).length).length;
+      return `<li class="lo lo-row ${d === arr(x.cases).length ? 'ms-row-solid' : ''}"><a href="#/mini/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${d}/${arr(x.cases).length} cases · ${MC.tally(qs, miniA(x))}/${qs.length} questions</span></span></a></li>`; }).join('')}</ul>`; }
+  const a = miniA(w);
+  if (!c) return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2></div></header><ul class="lo-list">${arr(w.cases).map(y => `<li class="lo lo-row"><a href="#/mini/${esc(w.id)}/${esc(y.id)}"><span class="lo-head"><span class="lo-text">${esc(y.title)} <span class="muted-note">${arr(y.questions).length} questions</span></span>${miniPill(arr(y.questions), a)}</span></a></li>`).join('')}</ul>`;
+  const qs = arr(c.questions), key = (((DB.minians[w.id] || {}).key || {})[c.id] || {}).text, label = { right: 'Right', partly: 'Partly', wrong: 'Wrong', none: 'Not answered', check: 'Your check' };
+  const ids = `data-week="${esc(w.id)}" data-case="${esc(c.id)}"`;
+  const row = (q, i) => { const r = a[q.id]; return `<li class="lo"><div class="lo-head"><div class="lo-text">${i + 1}. ${esc(q.t)}${q.fig ? ' <span class="muted-note">figure</span>' : ''}</div><span class="ms ${r && r.s === 'right' ? 'ms-solid' : r && r.s !== 'none' ? 'ms-learning' : ''}">${r ? label[r.s] || '' : 'Not answered'}</span></div>
+    ${r && r.s === 'right' && r.by === 'you' ? '<p class="muted-note">Not verified: you marked this right.</p>' : ''}${r && r.why && r.s !== 'right' && r.s !== 'none' ? `<p class="lo-gaps">${r.s === 'check' && r.doubt ? 'Atticus thinks this may be wrong or incomplete: ' : ''}${esc(r.why)}</p>` : ''}${r && r.conflict ? `<p class="lo-gaps">Class answer may not match: ${esc(r.conflict)}</p>` : ''}
+    ${r && r.s === 'check' ? `<p class="muted-note">Atticus can’t be sure of this one${q.fig ? ' (it can’t see the figure)' : ''}. Check it, then say.</p><div class="lo-acts"><button class="btn" data-mini-ok="${esc(q.id)}" ${ids}>I was right</button><button class="btn" data-mini-no="${esc(q.id)}" ${ids}>I was wrong</button></div>` : ''}
+    ${r && r.ans ? `<details class="lo-members" data-mini-ans ${ids}><summary>Show answer</summary><p>${esc(r.ans)}</p><p class="muted-note">${({ class: 'From your class answers', course: 'From your course material', textbook: 'From Claude, textbook knowledge' })[r.from] || 'From Claude'}${r.from === 'class' ? '' : ' · Not verified by your class'}</p></details>` : ''}</li>`; };
+  return `<header class="hub-head"><div>${crumb}<h2>${esc(c.title)}</h2><p class="sub">${miniPill(qs, a)}${qs.some(q => q.fig) ? ' Open your figures file for the figure questions.' : ''}</p></div><div class="lo-acts"><button class="btn-accept" data-mini-go ${ids}>Answer</button><button class="btn" data-mini-key ${ids}>${key ? 'Class answers' : 'Add class answers'}</button></div></header>
+    <p>${esc(c.text)}</p><ol class="lo-list">${qs.map(row).join('')}</ol>`;
+}
+async function saveMini(week, fn) {
+  const before = DB.minians[week], { id, ...rest } = before || {}, data = { ...rest, a: { ...(rest.a || {}) }, key: { ...(rest.key || {}) }, seen: { ...(rest.seen || {}) } };
+  fn(data); DB.minians[week] = { id: week, ...data }; schedule();
+  try { await API.writeDoc('minians', week, data); return true; } catch (e) { if (before) DB.minians[week] = before; else delete DB.minians[week]; schedule(); return false; }
+}
+function miniFind(week, cid) { const w = DB.mini[week], c = w && arr(w.cases).find(x => x.id === cid); return c ? { w, c, doc: DB.minians[week] || {} } : null; }
+function miniAnswer(week, cid) {
+  const f = miniFind(week, cid); if (!f) return;
+  const key = ((f.doc.key || {})[cid] || {}).text || '', qs = arr(f.c.questions).filter(q => ((f.doc.a || {})[q.id] || {}).s !== 'right');
+  if (!qs.length) return;
+  API.openBox(); const box = API.box;
+  const draw = (msg = '', val = '', add = false) => { box.innerHTML = `<h2 id="m-title">${esc(f.c.title)}</h2><details class="lo-members" open><summary>Questions left (${qs.length})</summary><ol>${qs.map(q => `<li>${esc(q.t)}</li>`).join('')}</ol></details><p class="muted-note">Answer from memory, out loud (dictate) or typed. You can do some now and the rest later.</p><textarea id="mc" rows="10" aria-label="Your answers">${esc(val)}</textarea><label><input type="checkbox" id="mc-add"${add ? ' checked' : ''}> Also add this to my notes</label>${msg}<div class="m-foot"><span class="note"></span><button class="btn" data-m="cancel">Close</button><button class="btn-accept" data-mc="go">Mark it</button></div>`; box.querySelector('#mc').focus(); };
+  draw();
+  box.onclick = async e => {
+    const b = e.target.closest('[data-mc]'); if (!b) return;
+    const said = box.querySelector('#mc').value.trim(), add = box.querySelector('#mc-add').checked; if (said.length < 3) return;
+    const stop = MC.blocked(said, key, ((DB.minians[week] || {}).seen || {})[cid], Date.now());
+    if (stop) return draw(`<div class="m-err">${esc(stop)}</div>`, said, add);
+    b.disabled = true; b.textContent = 'Marking…';
+    try {
+      const at = new Date().toISOString(), r = await API.sample.json(MC.prompt(f.c, qs, said, key), { modelTier: 'default', op: 'mini' });
+      const got = MC.results(r, qs, key, (DB.minians[week] || {}).a || {}, at);
+      if (!arr(r && r.marks).length || !await saveMini(week, d => Object.assign(d.a, got))) throw new Error('unsaved');
+      if (add) await API.writeDoc('inbox', 'mc' + Date.now().toString(36), { text: said, title: ('Mini case: ' + f.c.title).slice(0, 120), at, source: 'page', auto: true });
+      const n = k => Object.values(got).filter(x => x.s === k).length, a = (DB.minians[week] || {}).a || {}, all = arr(f.c.questions);
+      API.logActivity({ kind: 'practice', format: 'explain', names: [('Mini case: ' + f.c.title).slice(0, 120)], score: Math.round(100 * MC.tally(all, a) / all.length), minutes: 5, missed: qs.filter(q => ['wrong', 'partly'].includes((got[q.id] || {}).s)).slice(0, 6).map(q => ({ topic: q.t.slice(0, 120), point: String(got[q.id].why || '').slice(0, 200) })) });
+      box.innerHTML = `<h2 id="m-title">${MC.tally(all, a) === all.length ? 'Done: every question right' : `${MC.tally(all, a)} of ${all.length} right`}</h2><p class="sub">This time: ${n('right')} right, ${n('partly')} partly, ${n('wrong')} wrong, ${n('check')} for you to check.</p>${add ? '<p class="muted-note">Added to your notes. Atticus files it in a few minutes.</p>' : ''}<div class="m-foot"><span class="note"></span><button class="btn-accept" data-m="cancel">Done</button></div>`;
+    } catch (err) { draw(`<div class="m-err">${esc(API.ERRCOPY[err && err.code] || 'Couldn’t mark it right now. Your words are still here.')}</div>`, said, add); }
+  };
+}
+async function miniKey(week, cid) {
+  const f = miniFind(week, cid); if (!f) return;
+  const key = ((f.doc.key || {})[cid] || {}).text || '';
+  if (key) await saveMini(week, d => { d.seen[cid] = new Date().toISOString(); });
+  API.openBox(); const box = API.box;
+  box.innerHTML = `<h2 id="m-title">Class answers: ${esc(f.c.title)}</h2><p class="muted-note">Dictate or paste the answers given in class. They are checked against your course and textbooks when you’re marked. They never count as your own answer.</p><textarea id="mk" rows="10" aria-label="Class answers">${esc(key)}</textarea><div class="m-foot"><span class="note"></span><button class="btn" data-m="cancel">Close</button><button class="btn-accept" data-mk="go">Save</button></div>`;
+  box.onclick = async e => {
+    const b = e.target.closest('[data-mk]'); if (!b) return;
+    const text = box.querySelector('#mk').value.trim().slice(0, 8000), at = new Date().toISOString(); b.disabled = true;
+    const ok = await saveMini(week, d => { if (text) { d.key[cid] = { text, at }; d.seen[cid] = at; } else delete d.key[cid]; });
+    box.innerHTML = `<h2 id="m-title">${ok ? 'Saved' : 'Not saved. Try again.'}</h2><div class="m-foot"><span class="note"></span><button class="btn-accept" data-m="cancel">Close</button></div>`;
+  };
+}
+document.addEventListener('toggle', e => { const t = e.target; if (t.open && t.dataset && 'miniAns' in t.dataset) { const last = ((DB.minians[t.dataset.week] || {}).seen || {})[t.dataset.case]; if (!last || Date.now() - Date.parse(last) > 60000) saveMini(t.dataset.week, d => { d.seen[t.dataset.case] = new Date().toISOString(); }); } }, true);
 
 /* ---------- OSCE: clinical skills as a checklist ---------- */
 const LOHO = 'https://lo-ho.vercel.app/osce';
@@ -491,17 +563,17 @@ function render() {
   const h = ensureHub(), phone = API.isPhone();
   // No route: this week's case once there is one, else the map.
   if (!route.view && caseList().length) route.view = 'case';
-  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy'].includes(route.view));
+  const show = API.mode === 'mine' && (phone ? true : ['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view));
   h.hidden = !show;
   document.documentElement.classList.toggle('hub-on', show && !phone);
   document.documentElement.classList.toggle('has-hub', show && phone);
-  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy'].includes(route.view))));
+  document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view))));
   if (!show) return;
-  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy'].includes(route.view) ? 'case' : route.view;
-  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' ? anatomyView(route.arg) : topicView(route.arg));
+  const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'mini'].includes(route.view) ? 'case' : route.view;
+  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' ? anatomyView(route.arg) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
-    const sel = '.lo[data-unit] details.lo-lines, details.lo-old, .hub-inner > details.lo-members', key = d => (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
+    const sel = 'details[data-mini-ans], .lo[data-unit] details.lo-lines, details.lo-old, .hub-inner > details.lo-members', key = d => 'miniAns' in d.dataset ? 'mini' + [...d.closest('ol').children].indexOf(d.closest('li')) : (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
     const open = new Set([...h.querySelectorAll(sel)].filter(d => d.open).map(key)), top = h.scrollTop;
     h.innerHTML = `<div class="hub-inner">${html}</div>`;
     h.querySelectorAll(sel).forEach(d => { if (open.has(key(d))) d.open = true; });
@@ -548,6 +620,9 @@ function onClick(e) {
   if (d.loOk) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.loOk); if (c) { c.by = 'you'; delete c.session; } });
   if (d.loRm) return saveMap(d.lo, doc => { doc.cards = doc.cards.filter(x => x.id !== d.loRm); if (!doc.removed.includes(d.loRm)) doc.removed.push(d.loRm); });
   if (d.loTick) { d.loTick.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.examKnown = { by: 'you', at: new Date().toISOString() }; else delete doc.examKnown; })); return; }
+  if ('miniGo' in d) return miniAnswer(d.week, d.case);
+  if ('miniKey' in d) return miniKey(d.week, d.case);
+  if (d.miniOk || d.miniNo) return saveMini(d.week, x => { const q = d.miniOk || d.miniNo; x.a[q] = { ...(x.a[q] || {}), s: d.miniOk ? 'right' : 'wrong', by: 'you', at: new Date().toISOString() }; });
   if (d.loAdd) return addKnown(d.loAdd, d.gap);
   if (d.loTest) return testMe(d.loTest.split(','));
   if (d.oldFix) return fixOld(d.oldFix);
@@ -759,6 +834,7 @@ window.__cases = {
   objectiveList: () => objectives().map(o => ({ id: o.id, text: o.text, week: o.week, caseName: (caseOf(o.caseId) || {}).name || '' })),
   lomaps: () => Object.fromEntries(Object.entries(DB.lomap).map(([k, v]) => { const { id, ...d } = v; return [k, d]; })),
   osce: () => Object.values(DB.osce).map(d => ({ ...d })),
+  minians: () => Object.values(DB.minians).map(d => ({ ...d })),
   anatick: () => Object.values(DB.anatick).map(d => ({ ...d })),
   decoratePanel, render: schedule, spotters, practice,
   get loaded() { return loaded.size === Object.keys(DB).length; },
