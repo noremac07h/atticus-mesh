@@ -110,7 +110,7 @@ const unitShort = u => u.members.length < 2 ? [] : u.members.filter(o => !linesO
 function loLines(u) {
   const per = u.members.map(o => ({ o, got: linesOf(o.id) })).filter(x => x.got.length); if (!per.length) return '';
   const n = new Set(per.flatMap(x => x.got.flatMap(g => g.lines.map(l => g.c.id + l.section + l.sub + l.text)))).size;
-  return `<details class="lo-members"><summary>Your notes on this (${n} line${n === 1 ? '' : 's'})</summary>${per.map(({ o, got }) => `${u.members.length > 1 ? `<p><b>${esc(o.text)}</b></p>` : ''}${got.map(g => `<p class="muted-note">${esc(N()[g.c.id].label)}</p><ul>${g.lines.map(l => `<li>${l.sub ? `<span class="muted-note">${esc(l.sub)}:</span> ` : ''}${esc(l.text)} <button class="lo-x" data-lo-line="${esc(lineKey(l.section, l.sub, l.text))}" data-card="${esc(g.c.id)}" data-lo="${esc(o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul>`).join('')}`).join('')}</details>`;
+  return `<details class="lo-members lo-lines"><summary>Your notes on this (${n} line${n === 1 ? '' : 's'})</summary>${per.map(({ o, got }) => `${u.members.length > 1 ? `<p><b>${esc(o.text)}</b></p>` : ''}${got.map(g => `<p class="muted-note">${esc(N()[g.c.id].label)}</p><ul>${g.lines.map(l => `<li>${l.sub ? `<span class="muted-note">${esc(l.sub)}:</span> ` : ''}${esc(l.text)} <button class="lo-x" data-lo-line="${esc(lineKey(l.section, l.sub, l.text))}" data-card="${esc(g.c.id)}" data-lo="${esc(o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul>`).join('')}`).join('')}</details>`;
 }
 const unitMastery = u => mastery(unitCards(u), unitGaps(u), unitShort(u));
 
@@ -311,7 +311,14 @@ function render() {
   if (!show) return;
   const view = phone && !['case', 'exam', 'topic'].includes(route.view) ? 'case' : route.view;
   const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : topicView(route.arg));
-  if (html !== lastHTML) { const top = h.scrollTop; h.innerHTML = `<div class="hub-inner">${html}</div>`; h.scrollTop = top; lastHTML = html; }
+  if (html !== lastHTML) {
+    // Lists the student opened stay open when the page is drawn again.
+    const sel = '.lo[data-unit] details.lo-lines', key = d => d.closest('.lo').dataset.unit;
+    const open = new Set([...h.querySelectorAll(sel)].filter(d => d.open).map(key)), top = h.scrollTop;
+    h.innerHTML = `<div class="hub-inner">${html}</div>`;
+    h.querySelectorAll(sel).forEach(d => { if (open.has(key(d))) d.open = true; });
+    h.scrollTop = top; lastHTML = html;
+  }
 }
 setInterval(() => { if (!document.hidden) schedule(); }, 5000); // reviews coming due, cards changing
 
