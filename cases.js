@@ -82,7 +82,7 @@ function units(list) {
   return out;
 }
 const unitCards = u => { const m = new Map(); for (const o of u.members) for (const c of cardsOf(o.id)) if (!m.has(c.id)) m.set(c.id, c); return [...m.values()]; };
-const unitGaps = u => [...new Set(u.members.flatMap(o => arr(mapOf(o.id).gaps)))];
+const unitGaps = u => [...new Set(u.members.flatMap(o => mapOf(o.id).pointsSig ? [] : arr(mapOf(o.id).gaps)))];
 const unitTopic = u => { for (const o of u.members) { const m = mapOf(o.id); if (m.topic) return { topic: m.topic, subtheme: m.subtheme || '' }; } return { topic: '', subtheme: '' }; };
 
 /* How well an objective (or cluster) is held: none (no cards), notes (cards, never quizzed),
@@ -112,7 +112,31 @@ function loLines(u) {
   const n = new Set(per.flatMap(x => x.got.flatMap(g => g.lines.map(l => g.c.id + l.section + l.sub + l.text)))).size;
   return `<details class="lo-members lo-lines"><summary>Your notes on this (${n} line${n === 1 ? '' : 's'})</summary>${per.map(({ o, got }) => `${u.members.length > 1 ? `<p><b>${esc(o.text)}</b></p>` : ''}${got.map(g => `<p class="muted-note">${esc(N()[g.c.id].label)}</p><ul>${g.lines.map(l => `<li>${l.sub ? `<span class="muted-note">${esc(l.sub)}:</span> ` : ''}${esc(l.text)} <button class="lo-x" data-lo-line="${esc(lineKey(l.section, l.sub, l.text))}" data-card="${esc(g.c.id)}" data-lo="${esc(o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul>`).join('')}`).join('')}</details>`;
 }
-const unitMastery = u => mastery(unitCards(u), unitGaps(u), unitShort(u));
+/* Marks Atticus made (points: [{ t, s: missing|mentioned|explained, need, lines }]): null until judged.
+   Complete: every original objective judged, every point explained, no open mistake on the cards used. */
+const pointsOf = o => { const off = new Set(arr(mapOf(o.id).tooDeep)); return arr(mapOf(o.id).points).filter(p => !off.has(p.t)); };
+function coverage(u) {
+  const per = u.members.map(o => ({ o, pts: pointsOf(o), judged: !!mapOf(o.id).pointsSig }));
+  if (!per.some(x => x.judged)) return null;
+  const all = per.flatMap(x => x.pts), done = all.filter(p => p.s === 'explained').length;
+  const cards = new Set(all.flatMap(p => arr(p.lines).map(l => l.split('|')[0])));
+  const wrong = API.FLAGS.filter(f => f.status === 'open' && cards.has(f.node)).length;
+  return { per, all, done, wrong, left: all.filter(p => p.s !== 'explained'), complete: !wrong && per.every(x => x.judged && x.pts.length && x.pts.every(p => p.s === 'explained')) };
+}
+// Exam ticks are kept apart from anything done in term. New information never removes one.
+const examTick = u => { const t = u.members.map(o => mapOf(o.id).examKnown); return t.every(Boolean) ? t[0] : null; };
+function marks(u) {
+  const c = coverage(u); if (!c) return '';
+  const word = { missing: 'Missing', mentioned: 'Mentioned', explained: 'Explained' };
+  return `<details class="lo-members lo-lines lo-marks"><summary>${c.done} of ${c.all.length} points explained${c.left[0] ? ` · next: ${esc(c.left[0].need || c.left[0].t)}` : ''}</summary>${c.per.map(x => `${c.per.length > 1 ? `<p><b>${esc(x.o.text)}</b>${x.judged ? '' : ' <span class="muted-note">not checked yet</span>'}</p>` : ''}<ul>${x.pts.map(p => `<li><b class="mk-${p.s}">${word[p.s] || ''}</b> ${esc(p.t)}${p.need ? `: ${esc(p.need)}` : ''} ${p.s === 'explained' ? '' : `<button class="lo-x" data-lo-deep="${esc(p.t)}" data-lo="${esc(x.o.id)}">too deep</button>`}${arr(p.lines).length ? `<ul>${arr(p.lines).map(l => `<li class="muted-note">${esc(l.split('|').slice(3).join('|'))}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`).join('')}${c.wrong ? `<p class="lo-gaps">${c.wrong} open mistake${c.wrong === 1 ? '' : 's'} to fix first</p>` : ''}</details>`;
+}
+function tickRow(u) {
+  const c = coverage(u); if (!c || !u.members.every(o => o.kind === 'official')) return '';
+  const t = examTick(u), ids = esc(u.members.map(o => o.id).join(','));
+  if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}</span>${c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>`;
+  return c.complete ? `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1">I know this</button></div>` : '<p class="lo-gaps">Missing information: no tick yet</p>';
+}
+const unitMastery = u => { const m = mastery(unitCards(u), unitGaps(u), unitShort(u)), c = coverage(u); return m.k === 'solid' && c && !c.complete ? { k: 'learning', label: 'Learning' } : m; };
 
 /* ---------- Rendering helpers ---------- */
 const pill = m => `<span class="ms ms-${m.k}" title="${esc(m.label)}">${esc(m.label)}${m.flags ? ` · ${m.flags} to check` : ''}</span>`;
@@ -140,9 +164,10 @@ function loBlock(u, opts = {}) {
     ${u.members.length > 1 ? `<details class="lo-members"><summary>${u.members.length} objectives asking this${weeks.length > 1 ? ` · weeks ${weeks.join(', ')}` : ''}</summary><ul>${u.members.map(o => `<li>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></li>`).join('')}</ul></details>` : ''}
     ${opts.showWeek ? `<div class="muted-note">${weeks.map(w => { const c = caseList().find(x => x.week === w); return `<a href="#/case/${esc(c ? c.id : '')}">wk ${w}${c && c.name ? ' ' + esc(c.name) : ''}</a>`; }).join(' · ')}</div>` : ''}
     ${revisits.length ? `<div class="lo-rev">Builds on ${revisits.map(r => `<span>wk ${r.week}: ${esc(r.text.slice(0, 90))}</span>`).join('; ')}</div>` : ''}
+    ${marks(u)}${tickRow(u)}
     ${loLines(u)}
     <div class="lo-cards">${cards.length ? cards.map(c => chip(c, ids[0])).join('') : '<span class="muted-note">No card answers this yet: explain it to Atticus, or link a card.</span>'}</div>
-    ${u.members.length > 1 ? u.members.map(o => { const g = arr(mapOf(o.id).gaps), no = cards.length && short.includes(o); return g.length || no ? `<div class="lo-gaps"><b>Learn more for “${esc(o.text)}” (wk ${o.week}):</b> ${no ? 'no line in your notes answers this one yet' : ''}${no && g.length ? ' · ' : ''}${g.map(esc).join(' · ')}</div>` : ''; }).join('')
+    ${u.members.length > 1 ? u.members.map(o => { const g = mapOf(o.id).pointsSig ? [] : arr(mapOf(o.id).gaps), no = cards.length && short.includes(o); return g.length || no ? `<div class="lo-gaps"><b>Learn more for “${esc(o.text)}” (wk ${o.week}):</b> ${no ? 'no line in your notes answers this one yet' : ''}${no && g.length ? ' · ' : ''}${g.map(esc).join(' · ')}</div>` : ''; }).join('')
       : gaps.length ? `<div class="lo-gaps"><b>Not in your notes yet:</b> ${gaps.map(esc).join(' · ')}</div>` : ''}
     ${folded.length ? `<details class="lo-group"><summary>Your group's version (${folded.length})</summary><ul>${folded.map(g => `<li>${esc(g.text)} <span class="muted-note">part ${g.part || '?'}</span></li>`).join('')}</ul></details>` : ''}
     ${loActions(ids, cards, u.text, u.members.every(o => o.kind === 'official'))}</li>`;
@@ -313,7 +338,7 @@ function render() {
   const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
-    const sel = '.lo[data-unit] details.lo-lines', key = d => d.closest('.lo').dataset.unit;
+    const sel = '.lo[data-unit] details.lo-lines', key = d => d.closest('.lo').dataset.unit + d.classList.contains('lo-marks');
     const open = new Set([...h.querySelectorAll(sel)].filter(d => d.open).map(key)), top = h.scrollTop;
     h.innerHTML = `<div class="hub-inner">${html}</div>`;
     h.querySelectorAll(sel).forEach(d => { if (open.has(key(d))) d.open = true; });
@@ -357,6 +382,8 @@ function onClick(e) {
   if (d.loOpen) { focusFor = d.lo ? { id: d.loOpen, lo: d.lo } : null; location.hash = '#/card/' + d.loOpen; return; }
   if (d.loOk) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.loOk); if (c) { c.by = 'you'; delete c.session; } });
   if (d.loRm) return saveMap(d.lo, doc => { doc.cards = doc.cards.filter(x => x.id !== d.loRm); if (!doc.removed.includes(d.loRm)) doc.removed.push(d.loRm); });
+  if (d.loTick) { d.loTick.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.examKnown = { by: 'you', at: new Date().toISOString() }; else delete doc.examKnown; })); return; }
+  if (d.loDeep) return saveMap(d.lo, doc => { doc.tooDeep = [...new Set([...arr(doc.tooDeep), d.loDeep])]; });
   if (d.loLine) return saveMap(d.lo, doc => { const c = doc.cards.find(x => x.id === d.card); if (c) c.lines = arr(c.lines).filter(k => k !== d.loLine); doc.removedLines = [...new Set([...arr(doc.removedLines), d.card + '|' + d.loLine])]; });
   if (d.loQuiz) return API.startQuiz(d.loQuiz.split(',').filter(id => N()[id]), d.title);
   if (d.loAsk) { const o = DB.objectives[d.loAsk]; if (o) { location.hash = '#/map'; setTimeout(() => API.askQuestion(o.text), 50); } return; }
