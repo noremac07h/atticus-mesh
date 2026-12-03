@@ -70,8 +70,8 @@ let ctx = null;                                  // the card being drawn: { card
 const k = (card, it) => card + '|' + it.id;
 const safeURL = u => /^https:\/\//.test(u || '') ? u : '';
 const icon = (card, it) => `<button class="pi" data-pic="${esc(it.id)}" data-card="${esc(card)}" aria-expanded="${open.has(k(card, it))}" aria-label="Picture: ${esc(it.term)}" title="Picture: ${esc(it.term)}">${ICON}</button>`;
-function box(card, it) {
-  if (!open.has(k(card, it))) return '';
+function box(card, it, always) {
+  if (!always && !open.has(k(card, it))) return '';
   const cur = Math.min(it.cur || 0, it.photos.length - 1), p = it.photos[cur], url = safeURL(p.url);
   const b = (act, label) => `<button data-pact="${act}">${label}</button>`;
   const alts = tools.has(k(card, it)) ? `<div class="pp-alts">${it.photos.map((q, i) => i === cur ? '' : `<button class="pp-alt" data-pact="pick" data-i="${i}" title="${esc(q.caption)}"><img src="/_blob/${esc(q.pid)}" alt="${esc(q.caption)}"></button>`).join('')}</div>
@@ -86,6 +86,8 @@ Object.assign(root.MeshPics, {
   all: () => Object.values(docs),
   begin(card, sections) { const d = docs[card]; ctx = d ? { card, ...layout(d, sections) } : null; },
   end() { ctx = null; },
+  /* Objective pages show pictures already open: a card's pictures by line, as "section|sub|text" -> html. */
+  inline(card, sections) { const d = docs[card]; return d ? new Map([...layout(d, sections).byLine].map(([key, it]) => [key, { id: it.id, html: box(card, it, true) }])) : new Map(); },
   /* The line's picture: { text: with the mark, done(html), box } or null. */
   forLine(sec, sub, raw, text) {
     const it = ctx && ctx.byLine.get(key(sec, clean(sub), clean(raw))); if (!it) return null;
