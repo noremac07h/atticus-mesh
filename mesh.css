@@ -921,3 +921,9 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .plan-box.on::after { content: ""; position: absolute; left: .3em; top: .08em; width: .25em; height: .5em; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .plan-past { margin-top: 1.5rem; } .plan-past > summary { cursor: pointer; color: var(--ink-2); }
 @media print { .plan-box { border-color: currentColor; } }
+.plan-box-btn { padding: 0; background: var(--panel); cursor: pointer; margin: 1rem 0 0 .75rem; width: 1.2em; height: 1.2em; }
+.lo-row:has(> .plan-box-btn) { display: flex; align-items: flex-start; } .lo-row:has(> .plan-box-btn) > a, .lo-row:has(> .plan-box-btn) > span { flex: 1; min-width: 0; }
+.plan-box-btn.on { background: var(--ok); }
+.plan-box-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.plan-exam { color: var(--flag); font-weight: 600; }
+.lo-row > span { display: block; padding: 10px 14px; }

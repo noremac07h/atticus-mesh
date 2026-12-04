@@ -50,7 +50,7 @@ function watch() {
   }
   return true;
 }
-let STUDY = null, planMode = 'day', JOBS = null;
+let STUDY = null, planMode = 'day', JOBS = null, TICKS = {};
 /* What Atticus's background jobs have left (doc atticus/status), as one line: the job running now, what's next, and roughly how long. */
 const JOB_NAMES = [['gapsrc', 'Finding where to read for each gap'], ['recheck', 'Matching notes to objectives'], ['anki', 'Placing Anki facts'], ['mini', 'Marking mini cases from recordings'], ['coverage', 'Marking objectives'], ['passages', 'Checking the rewritten paragraphs'], ['draw', 'Drawing diagrams'], ['miniOld', 'Older recordings'], ['gapcheck', 'Checking gap sources with Claude']];
 function jobsLine() {
@@ -72,20 +72,31 @@ function srcName(x) {
     .replace(/\bWeek \d+\s*/g, '').replace(/([A-Za-z])-([A-Za-z])/g, '$1 $2').replace(/^\W+|\W+$/g, '').replace(/\s+/g, ' ').trim();
   return `${m[1]}: ${name || m[2]}${m[3] || ''}`;
 }
-const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
+const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('ticks').onSnapshot(d => { TICKS = (d.exists && d.data().ids) || {}; schedule(); }, () => {}); } }, 300);
 /* The whole study plan, made by Atticus from what is left. Real results tick items by themselves:
    an LO group as soon as every LO in it is known here, other work when Atticus next looks (a few minutes). */
 const dayKey = (d0 = new Date()) => `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
 const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 const shortDay = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
 const losKnown = los => arr(los).length > 0 && arr(los).every(id => mapOf(id).examKnown);
-const planDone = i => !!i.done || losKnown(i.los);
+// Hand-ticked work (past papers, past MCQs, the days between exams) is done when ticked here; Atticus reads the ticks.
+const planDone = i => !!i.done || losKnown(i.los) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]);
+function togglePlanTick(id) {
+  const ids = { ...TICKS }; if (ids[id]) delete ids[id]; else ids[id] = new Date().toISOString();
+  TICKS = ids; lastHTML = ''; schedule();
+  API.meshRef.collection('atticus').doc('ticks').set({ ids }).catch(() => API.toast('Couldn’t save that tick. Try again.'));
+}
+// What to do with hand-ticked work that has no page of its own.
+const handNote = i => /^mcq-(\d+)/.test(i.id || '') ? `Ask Atticus: “quiz me on week ${/^mcq-(\d+)/.exec(i.id)[1]} past MCQs”` : /^saq-\d+/.test(i.id || '') ? 'Paper: GEMS › Exam Examples › Official papers › December' : /^after-saq-mcq/.test(i.id || '') ? 'Ask Atticus: “quiz me on past MCQs”' : '';
 const tickBox = on => `<span class="plan-box${on ? ' on' : ''}" role="img" aria-label="${on ? 'Done' : 'Not done'}"></span>`;
 // The plan's rows: a tick box, the title, and the day or time left. `from` is the label the next page shows in its breadcrumbs.
-function planRow(title, href, done, note) {
-  const inner = `<span class="lo-head"><span class="lo-text">${tickBox(done)}${esc(title)}</span><span class="muted-note">${esc(note)}</span></span>`;
-  return `<li class="lo lo-row ${done ? 'ms-row-solid' : ''}">${href ? `<a href="${esc(href)}" data-plan-from="${esc(title)}">${inner}</a>` : `<span>${inner}</span>`}</li>`;
+// `hand`: the plan id of work ticked by hand; its box is a button.
+function planRow(title, href, done, note, hand = '', how = '') {
+  const box = hand ? `<button class="plan-box plan-box-btn${done ? ' on' : ''}" data-plan-tick="${esc(hand)}" aria-pressed="${done}" aria-label="${done ? 'Done: untick' : 'Tick when done'}: ${esc(title)}"></button>` : tickBox(done);
+  const inner = `<span class="lo-head"><span class="lo-text">${hand ? '' : box}${esc(title)}${how ? `<span class="lo-gaps">${esc(how)}</span>` : ''}</span><span class="muted-note">${esc(note)}</span></span>`;
+  return `<li class="lo lo-row ${done ? 'ms-row-solid' : ''}">${hand ? box : ''}${href ? `<a href="${esc(href)}" data-plan-from="${esc(title)}">${inner}</a>` : `<span>${inner}</span>`}</li>`;
 }
+const handOf = i => i.tick ? window.MeshPlan.base(i.id) : '';
 function planView(arg) {
   const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
   if (arg) return planGroup(arg, days);
@@ -93,16 +104,19 @@ function planView(arg) {
   const seg = `<div class="seg hub-tabs" role="group" aria-label="View">${[['day', 'Day'], ['topic', 'Topic'], ['order', 'Learning order'], ['week', 'Week']].map(([k, l]) => `<button data-plan-view="${k}" aria-pressed="${planMode === k}">${l}</button>`).join('')}</div>`;
   if (planMode !== 'day') {
     const us = S.pick(units(official()), { ...examOpts, exam: 'december', area: 'both', skipped: false }, isSkipped).map(u => ({ key: u.key, text: u.text, week: Math.min(...u.members.map(o => Number(o.week) || 99)), area: u.members[0].area, ...unitTopic(u), ids: u.members.map(o => o.id), known: !!examTick(u) }));
-    const row = r => planRow(r.title, r.lo ? r.link : window.MeshPlan.link(r), r.done, r.done ? 'Done' : [shortDay(r.date), r.lo ? '' : hmin(Number(r.minutes) || 0)].filter(Boolean).join(' · '));
+    const row = r => { const done = r.done || (!r.lo && planDone(r)); return planRow(r.title, r.lo ? r.link : window.MeshPlan.link(r), done, done ? 'Done' : [shortDay(r.date), r.lo ? '' : hmin(Number(r.minutes) || 0)].filter(Boolean).join(' · '), r.lo ? '' : handOf(r)); };
     return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
       ${window.MeshPlan.views(planMode, us, days).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
   }
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
-  const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && losKnown(i.los)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
+  const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
   if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
   const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.depth ? ' · ' + i.depth : '');
+  const exams = Object.fromEntries(arr(STUDY.exams).map(x => [x.date, x.name]));
+  for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
+  shown.sort((a, b) => a.date < b.date ? -1 : 1);
   const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
-    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${n ? `${n} done · ` : ''}${hmin(t)} left</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done)); }).join('')}</ul></section>`; };
+    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)); }).join('')}</ul></section>`; };
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
   const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true))).join('')}</ul></section>`).join('')}</details>` : '';
@@ -718,6 +732,7 @@ function onClick(e) {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
+  if (d.planTick) return togglePlanTick(d.planTick);
   if ('planFrom' in d) planFrom = d.planFrom;   // the label for the breadcrumbs on the page it opens
   if (d.planView) { planMode = d.planView; lastHTML = ''; schedule(); return; }
   if (d.caseTab) { caseTab = d.caseTab; lastHTML = ''; schedule(); return; }

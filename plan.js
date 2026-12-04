@@ -28,7 +28,7 @@
       if ((i.los || []).length) { for (const id of i.los) if (!when.has(id)) when.set(id, d.date); continue; }
       const id = String(i.id || '').split('+')[0]; if (!id) continue;
       const o = other.get(id);
-      if (o) { o.minutes += i.minutes || 0; o.done = o.done && !!i.done; } else other.set(id, { id, title: i.title, link: i.link, minutes: i.minutes || 0, done: !!i.done, date: d.date });
+      if (o) { o.minutes += i.minutes || 0; o.done = o.done && !!i.done; } else other.set(id, { id, title: i.title, link: i.link, minutes: i.minutes || 0, done: !!i.done, date: d.date, tick: !!i.tick });
     }
     const los = units.map(u => ({ ...u, lo: true, title: u.text, link: '#/lo/' + encodeURIComponent(u.key), done: !!u.known, date: u.ids.map(i => when.get(i)).filter(Boolean).sort()[0] || '' }));
     const extra = [...other.values()], out = new Map(), add = (name, n, row) => { if (!out.has(name)) out.set(name, { name, n, rows: [] }); const s = out.get(name); s.n = Math.min(s.n, n); s.rows.push(row); };
