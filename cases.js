@@ -87,7 +87,7 @@ function togglePlanTick(id) {
   API.meshRef.collection('atticus').doc('ticks').set({ ids }).catch(() => API.toast('Couldn’t save that tick. Try again.'));
 }
 // What to do with hand-ticked work that has no page of its own.
-const handNote = i => /^mcq-(\d+)/.test(i.id || '') ? `Ask Atticus: “quiz me on week ${/^mcq-(\d+)/.exec(i.id)[1]} past MCQs”` : /^saq-\d+/.test(i.id || '') ? 'Paper: GEMS › Exam Examples › Official papers › December' : /^after-saq-mcq/.test(i.id || '') ? 'Ask Atticus: “quiz me on past MCQs”' : '';
+const handNote = i => /^mcq-(\d+)/.test(i.id || '') ? `Ask Atticus: “quiz me on week ${/^mcq-(\d+)/.exec(i.id)[1]} past MCQs”` : /^saq-\d+/.test(i.id || '') ? 'On LoHo Exam Prep: Year 1 · December, timed. Ticks itself when you submit it.' : /^after-saq-mcq/.test(i.id || '') ? 'Ask Atticus: “quiz me on past MCQs”' : '';
 const tickBox = on => `<span class="plan-box${on ? ' on' : ''}" role="img" aria-label="${on ? 'Done' : 'Not done'}"></span>`;
 // The plan's rows: a tick box, the title, and the day or time left. `from` is the label the next page shows in its breadcrumbs.
 // `hand`: the plan id of work ticked by hand; its box is a button.
