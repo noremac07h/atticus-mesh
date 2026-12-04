@@ -106,7 +106,7 @@ function planView(arg) {
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
   const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true))).join('')}</ul></section>`).join('')}</details>` : '';
-  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Work you finish ahead of its day moves, done, onto today, and the rest of the plan is rebuilt around it.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">Anatomy with the LOs on the same system, and pharmacology, first; then week by week. Work you finish ahead of its day moves, done, onto today, and the rest of the plan is rebuilt around it.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
     ${shown.map(dayList).join('')}${record}`;
 }
 /* One group of LOs from the plan ("Pharmacology part 1"): only its LOs, each ticked when known. */
@@ -115,7 +115,7 @@ function planGroup(id, days) {
   if (!it) return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>No longer in the plan</h2><p class="sub">The plan was rebuilt since this link was made. <a href="#/plan">Back to the study plan</a>.</p></div></header>`;
   const want = new Set(it.los), us = units(official()).filter(u => u.members.some(o => want.has(o.id)));
   const known = us.filter(u => examTick(u)).length;
-  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>${esc(it.title.replace(/: \d+ LOs?$/, ''))}</h2><p class="sub">${known} of ${us.length} LO${us.length === 1 ? '' : 's'} known · planned ${esc(shortDay(it.date))} · ${hmin(it.minutes)}. An LO is ticked when you mark it known on its page.</p></div></header>
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>${esc(it.title.replace(/: \d+ LOs?(?= \(|$)/, ''))}</h2><p class="sub">${known} of ${us.length} LO${us.length === 1 ? '' : 's'} known · planned ${esc(shortDay(it.date))} · ${hmin(it.minutes)}. An LO is ticked when you mark it known on its page.</p></div></header>
     <ul class="lo-list">${us.map(u => loRow(u, true)).join('') || '<li class="muted-note">These LOs are no longer on your December exam.</li>'}</ul>`;
 }
 /* Pages opened from the study plan show the way back: Exam view › Study plan › Pharmacology part 1.
@@ -130,7 +130,7 @@ function followPlan(r) {
   const hash = location.hash, label = planFrom; planFrom = null;
   if (r.view === 'plan') {
     planTrail = [{ href: '#/plan', label: 'Study plan' }];
-    if (r.arg) planTrail.push({ href: hash, label: String(label || ((window.MeshPlan.find(arr(STUDY && STUDY.days), r.arg) || {}).title) || 'Plan item').replace(/: \d+ LOs?$/, '') });
+    if (r.arg) planTrail.push({ href: hash, label: String(label || ((window.MeshPlan.find(arr(STUDY && STUDY.days), r.arg) || {}).title) || 'Plan item').replace(/: \d+ LOs?(?= \(|$)/, '') });
   } else if (['lo', 'anatomy', 'histology', 'mini'].includes(r.view)) {
     if (planTrail.length && label && !planTrail.some(t => t.href === hash)) planTrail.push({ href: hash, label });
   } else planTrail = [];
