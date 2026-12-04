@@ -58,9 +58,10 @@ function jobsLine() {
   const js = JOB_NAMES.map(([k, n]) => ({ n, ...(JOBS.jobs[k] || {}) })).filter(j => j.left > 0), ran = JOBS.ran ? new Date(JOBS.ran) : null;
   const hm = h => h < 1 ? `${Math.max(5, Math.round(h * 60 / 5) * 5)} min` : `${Math.round(h * 2) / 2} h`;
   const quiet = ran && Date.now() - ran > 40 * 60000 ? ` · last ran ${ran.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} (Mac asleep or Atticus closed?)` : '';
-  if (!js.length) return `<p class="sub jobs-line">Background work: all done${quiet}</p>`;
+  const budget = JOBS.fast ? ' · fast mode' : JOBS.cap ? ` · ${JOBS.used || 0} of ${JOBS.cap} Claude requests today` : '';
+  if (!js.length) return `<p class="sub jobs-line">Background work: all done${budget}${quiet}</p>`;
   const [now, ...next] = js;
-  return `<p class="sub jobs-line">Background work: <b>${esc(now.n)}</b> · ${now.left} left${now.rate > 0 ? ` · about ${hm(now.left / now.rate)} while the Mac is awake` : ''}${next.length ? ` · then ${next.slice(0, 2).map(j => esc(j.n[0].toLowerCase() + j.n.slice(1))).join(', ')}` : ''}${quiet}</p>`;
+  return `<p class="sub jobs-line">Background work: <b>${esc(now.n)}</b> · ${now.left} left${now.rate > 0 ? ` · about ${hm(now.left / now.rate)} while the Mac is awake` : ''}${next.length ? ` · then ${next.slice(0, 2).map(j => esc(j.n[0].toLowerCase() + j.n.slice(1))).join(', ')}` : ''}${budget}${quiet}</p>`;
 }
 /* Course file names without codes, underscores and "Copy" (the stored name is unchanged, so ✕ still matches). */
 function srcName(x) {
