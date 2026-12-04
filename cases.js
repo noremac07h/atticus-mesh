@@ -29,7 +29,7 @@ if (!API) return;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = API.esc;
 const arr = x => Array.isArray(x) ? x : [];
-const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {}, histology: {}, mini: {}, minians: {} };
+const DB = { cases: {}, objectives: {}, clusters: {}, lomap: {}, osce: {}, anatomy: {}, anatick: {}, histology: {}, mini: {}, minians: {}, rechecks: {} };
 const loaded = new Set();
 let route = { view: '', arg: '' };
 const S = window.MeshScope;
@@ -400,7 +400,7 @@ function examView() {
   return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === examOpts.exam).note)}</p><p class="sub">${all} ${examOpts.skipped ? 'not needed' : 'to study'} · ${solid} solid · ${none} with no card yet</p></div></header>${tabs} ${areaBtns}
     <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
-      ${autoN ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
+      ${autoN || Object.values(DB.rechecks).some(r => !r.undone) ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
       ${STUDY && arr(STUDY.days).length ? '<a class="btn" href="#/plan">Study plan</a>' : ''}
       ${Object.keys(DB.anatomy).length ? '<a class="btn" href="#/anatomy">Anatomy lists</a>' : ''}
       ${Object.keys(DB.histology).length ? '<a class="btn" href="#/histology">Histology lists</a>' : ''}
@@ -709,9 +709,12 @@ function reviewLinks() {
   for (const [oid, m] of Object.entries(DB.lomap)) { const o = DB.objectives[oid]; if (!o) continue; for (const c of arr(m.cards)) if (c.by !== 'you' && N()[c.id]) rows.push({ oid, o, c }); }
   rows.sort((a, b) => (a.c.conf ?? 0.7) - (b.c.conf ?? 0.7) || a.o.week - b.o.week);
   const box = API.box;
+  const day = s => new Date(s).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const recent = () => Object.values(DB.rechecks).filter(r => !r.undone && r.at).sort((a, b) => b.at.localeCompare(a.at)).map(r => ({ r, n: window.MeshUndo.counts(r, DB.lomap) })).filter(x => x.n.lines || x.n.gaps).slice(0, 15);
+  const undoBox = () => { const rs = recent(); return rs.length ? `<details class="lo-fold"><summary>Recent rechecks (${rs.length}): undo one</summary><ul class="rl-list">${rs.map(({ r, n }) => `<li><div><b>${esc(day(r.at))}</b> <span class="muted-note">${n.lines} line${n.lines === 1 ? '' : 's'} on ${n.los} objective${n.los === 1 ? '' : 's'}${n.gaps ? ` · ${n.gaps} gap${n.gaps === 1 ? '' : 's'} closed` : ''}${n.kept ? ` · ${n.kept} you confirmed stay` : ''}</span><div class="muted-note">From: ${esc(arr(r.cards).slice(0, 6).join(', '))}${arr(r.cards).length > 6 ? ' and more' : ''}</div></div><span><button class="btn" data-rl="undo" data-run="${esc(r.id)}">Undo</button></span></li>`).join('')}</ul><p class="muted-note">Undo takes those lines off and reopens the gaps. They won't be added again.</p></details>` : ''; };
   const draw = () => {
     const left = rows.filter(r => !r.done);
-    box.innerHTML = `<h2 id="m-title">Check automatic links</h2><p class="sub">Claude matched these cards to your objectives. Least certain first. ✓ keeps one, ✕ takes it off (it won't come back).</p>
+    box.innerHTML = `<h2 id="m-title">Check automatic links</h2><p class="sub">Claude matched these cards to your objectives. Least certain first. ✓ keeps one, ✕ takes it off (it won't come back).</p>${undoBox()}
       ${left.length ? `<p><button class="btn" data-rl="all-ok">Keep all ${left.length}</button></p><ul class="rl-list">${left.slice(0, 80).map((r, i) => `<li><div><b>${esc(N()[r.c.id].label)}</b> <span class="muted-note">wk ${r.o.week}${r.c.conf != null ? ` · ${Math.round(r.c.conf * 100)}% sure` : ''}</span><div class="muted-note">${esc(r.o.text)}</div></div>
         <span><button class="lo-x ok" data-rl="ok" data-i="${rows.indexOf(r)}" aria-label="Keep">✓</button><button class="lo-x" data-rl="rm" data-i="${rows.indexOf(r)}" aria-label="Remove">✕</button></span></li>`).join('')}</ul>` : '<p class="sub">All checked.</p>'}
       <div class="m-foot"><span class="note"></span><button class="btn" data-m="cancel">Done</button></div>`;
@@ -719,6 +722,15 @@ function reviewLinks() {
   draw();
   box.onclick = async ev => {
     const b = ev.target.closest('[data-rl]'); if (!b) return;
+    if (b.dataset.rl === 'undo') {
+      const r = DB.rechecks[b.dataset.run]; if (!r || r.undone) return; b.disabled = true;
+      const byLo = {}; arr(r.added).forEach(it => (byLo[it.lo] ||= []).push(it));
+      for (const [oid, its] of Object.entries(byLo)) if (DB.lomap[oid]) await saveMap(oid, doc => Object.assign(doc, window.MeshUndo.undo(doc, its)));
+      for (const row of rows) { const m = DB.lomap[row.oid], c = m && arr(m.cards).find(x => x.id === row.c.id); if (!c) row.done = true; }
+      DB.rechecks[r.id] = { ...r, undone: new Date().toISOString() };
+      try { await API.writeDoc('rechecks', r.id, { undone: DB.rechecks[r.id].undone }, 'update'); } catch (e) { /* writeDoc says why */ }
+      API.toast('Recheck undone'); return draw();
+    }
     if (b.dataset.rl === 'all-ok') {
       const byLo = {}; rows.filter(r => !r.done).forEach(r => { (byLo[r.oid] ||= []).push(r.c.id); r.done = true; });
       for (const [oid, ids] of Object.entries(byLo)) await saveMap(oid, doc => doc.cards.forEach(c => { if (ids.includes(c.id)) { c.by = 'you'; delete c.session; } }));
