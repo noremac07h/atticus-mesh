@@ -444,7 +444,8 @@ function anatomyView(arg, kind = 'anatomy') {
     <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
       return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
   const see = anaTicks(w, 'see'), fn = anaTicks(w, 'fn'), task = anaTicks(w, 'task');
-  const box = (k, id, on, label) => `<label class="ana-tick"><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}</label>`;
+  const by = { see: ((DB.anatick[w.id] || {}).seeBy) || {}, fn: ((DB.anatick[w.id] || {}).fnBy) || {} };
+  const box = (k, id, on, label) => { const from = on && by[k] && by[k][id]; return `<label class="ana-tick"${from ? ` title="${esc((k === 'see' ? 'Ticked from spotter practice on ' : 'Ticked by Atticus from your recording: ') + from)}"` : ''}><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}${from ? ' <span class="muted-note">(auto)</span>' : ''}</label>`; };
   const li = (g, i) => { const c = anaCard(arr(g.heads).slice(-1)[0], i.t), ok = see[i.id] && fn[i.id];
     return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}</li>`; };
   const grp = (g, rows) => rows ? `${arr(g.heads).map((h, n) => n < arr(g.heads).length - 1 ? `<h3>${esc(h)}</h3>` : `<h4>${esc(h)}</h4>`).join('')}<ul class="ana-list">${rows}</ul>` : '';
@@ -458,6 +459,7 @@ async function saveAna(week, kind, item, on) {
   const before = DB.anatick[week], { id, ...rest } = before || {}, m = { ...(rest[kind] || {}) };
   if (on) m[item] = new Date().toISOString(); else delete m[item];
   const data = { ...rest, [kind]: m };
+  if (!on && rest[kind + 'By']) { const b = { ...rest[kind + 'By'] }; delete b[item]; data[kind + 'By'] = b; }
   DB.anatick[week] = { id: week, ...data }; schedule();
   try { await API.writeDoc('anatick', week, data); } catch (e) { if (before) DB.anatick[week] = before; else delete DB.anatick[week]; schedule(); }
 }
@@ -872,6 +874,16 @@ function spotters(ids) {
     const due = API.morning(1), ops = [];
     for (const id of new Set(s.missed.map(m => m.id))) { const q = N()[id].quiz; if (q && q.due && q.due <= due) continue; const nq = { ...(q || { hist: [] }), due }; N()[id].quiz = nq; ops.push(['concepts', id, { quiz: nq }, 'update']); }
     if (ops.length) API.writeMany(ops).catch(() => {});
+    // Identify ticks: a photo they named whose card is that structure on a lab or histology list.
+    const got = s.items.filter(x => !s.missed.includes(x)), at = new Date().toISOString();
+    for (const kind of ['anatomy', 'histology']) for (const w of Object.values(DB[kind])) {
+      const ids = []; for (const g of arr(w.lists)) for (const i of arr(g.items)) if (got.some(x => anaCard(arr(g.heads).slice(-1)[0], i.t) === x.id)) ids.push(i.id);
+      const t = DB.anatick[w.id] || {}, add = ids.filter(id => !(t.see || {})[id]); if (!add.length) continue;
+      const { id, ...rest } = t, data = { ...rest, see: { ...(rest.see || {}) }, seeBy: { ...(rest.seeBy || {}) } };
+      for (const i of add) { data.see[i] = at; data.seeBy[i] = at.slice(0, 10); }
+      DB.anatick[w.id] = { id: w.id, ...data }; API.writeDoc('anatick', w.id, data).catch(() => {});
+    }
+    schedule();
     API.logActivity({ kind: 'spotter', names: [...new Set(s.items.map(x => N()[x.id].label))].slice(0, 12), minutes: Math.max(1, Math.round(s.items.length / 2)),
       missed: s.missed.map(m => ({ topic: N()[m.id].label, point: 'Spotter: ' + m.line.slice(0, 200) })) });
   }
