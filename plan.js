@@ -48,6 +48,17 @@
     }
     return [...out.values()].sort((a, b) => a.n - b.n);
   }
-  root.MeshPlan = { views, place, CHAINS };
+  /* Every part of one piece of work shares its base id: "lo-pharm-1+2" is part 2 of "lo-pharm-1". */
+  const base = id => String(id || '').split('+')[0];
+  /* A piece of work in the plan, by base id: its first part, with the LOs of every part. */
+  function find(days, id) {
+    const parts = []; for (const d of days || []) for (const i of d.items || []) if (i.id && base(i.id) === base(id)) parts.push({ ...i, date: d.date });
+    if (!parts.length) return null;
+    const open = parts.find(p => !p.done) || parts[0];
+    return { ...open, id: base(id), los: [...new Set(parts.flatMap(p => p.los || []))], minutes: parts.reduce((n, p) => n + (Number(p.minutes) || 0), 0), done: parts.every(p => p.done) };
+  }
+  /* Where a plan row opens: a group of LOs opens a page of only those LOs; other work its own list. */
+  const link = i => (i.los || []).length ? '#/plan/' + encodeURIComponent(base(i.id)) : /^#\/[a-z/0-9]+$/.test(i.link || '') ? i.link : '';
+  root.MeshPlan = { views, place, CHAINS, base, find, link };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MeshPlan;
 })(typeof window !== 'undefined' ? window : globalThis);

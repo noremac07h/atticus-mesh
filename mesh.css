@@ -914,3 +914,10 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .dg-box { fill: none; stroke: var(--ink); stroke-opacity: .45; stroke-width: 1.5; } .dg-miss { fill: none; stroke: var(--flag); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .dg-text { font-size: 13px; fill: var(--ink); } .dg-arrow { fill: none; stroke: var(--ink); stroke-width: 1.4; opacity: .6; } .dg-head { fill: var(--ink); }
 .dg-label { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; } .dg-gap { fill: var(--flag); stroke: none; }
+
+/* Study plan: a tick box beside each row (shows progress; real results tick it). */
+.plan-box { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -.15em; border: 1.5px solid var(--ink-3); border-radius: 3px; flex: none; }
+.plan-box.on { background: var(--ok); border-color: var(--ok); position: relative; }
+.plan-box.on::after { content: ""; position: absolute; left: .3em; top: .08em; width: .25em; height: .5em; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.plan-past { margin-top: 1.5rem; } .plan-past > summary { cursor: pointer; color: var(--ink-2); }
+@media print { .plan-box { border-color: currentColor; } }

@@ -73,22 +73,67 @@ function srcName(x) {
   return `${m[1]}: ${name || m[2]}${m[3] || ''}`;
 }
 const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
-/* The whole study plan, made by Atticus from what is left. Ticking is on Today's list; real results tick by themselves. */
-function planView() {
+/* The whole study plan, made by Atticus from what is left. Real results tick items by themselves:
+   an LO group as soon as every LO in it is known here, other work when Atticus next looks (a few minutes). */
+const dayKey = (d0 = new Date()) => `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+const shortDay = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+const losKnown = los => arr(los).length > 0 && arr(los).every(id => mapOf(id).examKnown);
+const planDone = i => !!i.done || losKnown(i.los);
+const tickBox = on => `<span class="plan-box${on ? ' on' : ''}" role="img" aria-label="${on ? 'Done' : 'Not done'}"></span>`;
+// The plan's rows: a tick box, the title, and the day or time left. `from` is the label the next page shows in its breadcrumbs.
+function planRow(title, href, done, note) {
+  const inner = `<span class="lo-head"><span class="lo-text">${tickBox(done)}${esc(title)}</span><span class="muted-note">${esc(note)}</span></span>`;
+  return `<li class="lo lo-row ${done ? 'ms-row-solid' : ''}">${href ? `<a href="${esc(href)}" data-plan-from="${esc(title)}">${inner}</a>` : `<span>${inner}</span>`}</li>`;
+}
+function planView(arg) {
   const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
-  const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
-  const left = days.filter(d => d.date >= today), hm = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
-  const dayName = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  if (arg) return planGroup(arg, days);
+  const today = dayKey(), left = days.filter(d => d.date >= today);
   const seg = `<div class="seg hub-tabs" role="group" aria-label="View">${[['day', 'Day'], ['topic', 'Topic'], ['order', 'Learning order'], ['week', 'Week']].map(([k, l]) => `<button data-plan-view="${k}" aria-pressed="${planMode === k}">${l}</button>`).join('')}</div>`;
   if (planMode !== 'day') {
     const us = S.pick(units(official()), { ...examOpts, exam: 'december', area: 'both', skipped: false }, isSkipped).map(u => ({ key: u.key, text: u.text, week: Math.min(...u.members.map(o => Number(o.week) || 99)), area: u.members[0].area, ...unitTopic(u), ids: u.members.map(o => o.id), known: !!examTick(u) }));
-    const row = r => { const st = r.done ? 'Done' : [dayName(r.date), r.lo ? '' : hm(Number(r.minutes) || 0)].filter(Boolean).join(' · '), ok = r.lo || /^#\/[a-z/0-9]+$/.test(r.link || ''); return `<li class="lo lo-row ${r.done ? 'ms-row-solid' : ''}">${ok ? `<a href="${esc(r.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(r.title)}</span><span class="muted-note">${esc(st)}</span></span>${ok ? '</a>' : '</span>'}</li>`; };
-    return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
+    const row = r => planRow(r.title, r.lo ? r.link : window.MeshPlan.link(r), r.done, r.done ? 'Done' : [shortDay(r.date), r.lo ? '' : hmin(Number(r.minutes) || 0)].filter(Boolean).join(' · '));
+    return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
       ${window.MeshPlan.views(planMode, us, days).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
   }
-  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
-    ${left.map(d => { const items = arr(d.items), t = items.filter(i => !i.done).reduce((n, i) => n + (Number(i.minutes) || 0), 0);
-      return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${hm(t)} left</span></h3><ul class="lo-list">${items.map(i => `<li class="lo lo-row ${i.done ? 'ms-row-solid' : ''}">${/^#\/[a-z/0-9]+$/.test(i.link || '') ? `<a href="${esc(i.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(i.title)}</span><span class="muted-note">${i.done ? 'Done' : hm(Number(i.minutes) || 0)}${i.depth && !i.done ? ' · ' + esc(i.depth) : ''}</span></span>${/^#\/[a-z/0-9]+$/.test(i.link || '') ? '</a>' : '</span>'}</li>`).join('')}</ul></section>`; }).join('')}`;
+  // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
+  const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && losKnown(i.los)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
+  if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
+  const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.depth ? ' · ' + i.depth : '');
+  const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
+    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${n ? `${n} done · ` : ''}${hmin(t)} left</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done)); }).join('')}</ul></section>`; };
+  // Earlier days: the record of what was done on each.
+  const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
+  const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true))).join('')}</ul></section>`).join('')}</details>` : '';
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Work you finish ahead of its day moves, done, onto today, and the rest of the plan is rebuilt around it.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
+    ${shown.map(dayList).join('')}${record}`;
+}
+/* One group of LOs from the plan ("Pharmacology part 1"): only its LOs, each ticked when known. */
+function planGroup(id, days) {
+  const it = window.MeshPlan.find(days, id);
+  if (!it) return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>No longer in the plan</h2><p class="sub">The plan was rebuilt since this link was made. <a href="#/plan">Back to the study plan</a>.</p></div></header>`;
+  const want = new Set(it.los), us = units(official()).filter(u => u.members.some(o => want.has(o.id)));
+  const known = us.filter(u => examTick(u)).length;
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>${esc(it.title.replace(/: \d+ LOs?$/, ''))}</h2><p class="sub">${known} of ${us.length} LO${us.length === 1 ? '' : 's'} known · planned ${esc(shortDay(it.date))} · ${hmin(it.minutes)}. An LO is ticked when you mark it known on its page.</p></div></header>
+    <ul class="lo-list">${us.map(u => loRow(u, true)).join('') || '<li class="muted-note">These LOs are no longer on your December exam.</li>'}</ul>`;
+}
+/* Pages opened from the study plan show the way back: Exam view › Study plan › Pharmacology part 1.
+   planTrail holds { href, label }; it is cleared when the student leaves for a page outside the plan. */
+let planTrail = [], planFrom = null;
+function planCrumb(normal) {
+  if (!planTrail.length) return normal;
+  const here = location.hash;
+  return '<a href="#/exam">Exam view</a> › ' + planTrail.map(t => t.href === here ? `<span>${esc(t.label)}</span>` : `<a href="${esc(t.href)}">${esc(t.label)}</a>`).join(' › ');
+}
+function followPlan(r) {
+  const hash = location.hash, label = planFrom; planFrom = null;
+  if (r.view === 'plan') {
+    planTrail = [{ href: '#/plan', label: 'Study plan' }];
+    if (r.arg) planTrail.push({ href: hash, label: String(label || ((window.MeshPlan.find(arr(STUDY && STUDY.days), r.arg) || {}).title) || 'Plan item').replace(/: \d+ LOs?$/, '') });
+  } else if (['lo', 'anatomy', 'histology', 'mini'].includes(r.view)) {
+    if (planTrail.length && label && !planTrail.some(t => t.href === hash)) planTrail.push({ href: hash, label });
+  } else planTrail = [];
 }
 let watching = false;
 const boot = setInterval(() => { if (!watching && API.mode === 'mine' && API.meshRef) { watching = watch(); clearInterval(boot); } }, 300);
@@ -247,12 +292,12 @@ async function fixOld(key, keep) {
   API.toast('Line corrected.');
 }
 /* One short row per objective: where it stands and the next gap. Opens its page. */
-function loRow(u) {
+function loRow(u, box = false) {
   const c = coverage(u), m = unitMastery(u), t = examTick(u), n = unitCards(u).length;
   const st = t ? { k: 'solid', l: `Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}` } : c ? (c.complete ? { k: 'solid', l: 'Ready to check' } : { k: c.done ? 'learning' : 'none', l: `${c.done} of ${c.all.length} points` }) : { k: m.k, l: m.label };
   const gap = c ? (c.wrong ? `${c.wrong} open mistake${c.wrong === 1 ? '' : 's'}` : c.left[0] ? (c.left[0].s === 'missing' ? 'Missing: ' : 'Explain more: ') + (c.left[0].need || c.left[0].t) : '') : unitGaps(u)[0] ? 'Missing: ' + unitGaps(u)[0] : n ? '' : 'Nothing in your notes yet';
   const news = t && c && c.left.length ? ` <span class="pill warn">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : '';
-  return `<li class="lo lo-row ms-row-${st.k}"><a href="#/lo/${encodeURIComponent(u.key)}"><span class="lo-head"><span class="lo-text">${esc(u.text)}${areaPills(u)}${news}</span><span class="ms ms-${st.k}">${esc(st.l)}</span></span>${gap && !t ? `<span class="lo-gaps">${esc(gap)}</span>` : ''}</a></li>`;
+  return `<li class="lo lo-row ms-row-${st.k}"><a href="#/lo/${encodeURIComponent(u.key)}"><span class="lo-head"><span class="lo-text">${box ? tickBox(!!t) : ''}${esc(u.text)}${areaPills(u)}${news}</span><span class="ms ms-${st.k}">${esc(st.l)}</span></span>${gap && !t ? `<span class="lo-gaps">${esc(gap)}</span>` : ''}</a></li>`;
 }
 /* Videos on a gap, from official teaching channels (Atticus searches; no Claude). */
 async function findVideo(b) {
@@ -296,7 +341,7 @@ function loPage(key) {
   const body = u.members.map(o => { const judged = !!mapOf(o.id).pointsSig;
     return `${u.members.length > 1 ? `<h3>${esc(o.text)} <span class="muted-note">wk ${o.week}</span></h3>` : ''}${judged ? diagram(o) + pointsOf(o).map(p => point(o, p)).join('') : `<p class="muted-note">Not checked point by point yet: Atticus does this in the background.</p><button class="btn" data-lo-add="${esc(o.id)}" data-gap="">Add what I know</button>`}`; }).join('');
   const rest = u.members.flatMap(o => linesOf(o.id).flatMap(g => g.lines.map(l => ({ card: g.c.id, o, l, ref: g.c.id + '|' + lineKey(l.section, l.sub, l.text) })))).filter((x, i, all) => !seen.has(x.ref) && all.findIndex(y => y.ref === x.ref) === i);
-  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a>${t.topic ? ` › <a href="#/topic/${encodeURIComponent(t.topic)}">${esc(t.topic)}</a>` : ''}</p><h2>${esc(u.text)}</h2><p class="sub">${c ? `${c.done} of ${c.all.length} points explained` : 'Not checked yet'}</p></div></header>
+  return `<header class="hub-head"><div><p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${t.topic ? ` › <a href="#/topic/${encodeURIComponent(t.topic)}">${esc(t.topic)}</a>` : ''}`)}</p><h2>${esc(u.text)}</h2><p class="sub">${c ? `${c.done} of ${c.all.length} points explained` : 'Not checked yet'}</p></div></header>
     ${tickRow(u)}${c && c.bad.length ? `<section class="lo-hole lo-wrong"><b>Check these: they look wrong</b>${c.bad.map(({ o, w }) => `<p>“${esc(lineNow(w.line))}”<br>${esc(w.why)}<br><b>Correct:</b> ${esc(w.fix)} <button class="linkbtn" data-lo-right="${esc(w.line)}" data-lo="${esc(o.id)}">This is right</button>${w.line.startsWith('anki|') ? '' : ` <button class="lo-src" data-lo-open="${esc(w.line.split('|')[0])}" data-lo="${esc(o.id)}">Open the card</button>`}</p>`).join('')}</section>` : ''}${body}
     ${((more) => more.length ? `<details class="lo-members lo-lines lo-anki"><summary>More from Anki (${more.length} fact${more.length === 1 ? '' : 's'})</summary><ul>${more.map(({ o, a }) => `<li>${esc(a.t)} ${ankiTag(o, a)}</li>`).join('')}</ul></details>` : '')(anki.filter(({ a }, i) => ![...seen].some(r => r.startsWith(`anki|${a.n}|`)) && anki.findIndex(y => y.a.n === a.n) === i))}
     ${rest.length ? `<details class="lo-members lo-lines"><summary>Also in your notes (${rest.length} line${rest.length === 1 ? '' : 's'})</summary><ul>${rest.map(x => `<li>${x.l.sub ? `<b>${esc(x.l.sub)}:</b> ` : ''}${esc(x.l.text)} <button class="lo-src" data-lo-open="${esc(x.card)}" data-lo="${esc(x.o.id)}">${esc(N()[x.card].label)}</button> <button class="lo-x" data-lo-line="${esc(lineKey(x.l.section, x.l.sub, x.l.text))}" data-card="${esc(x.card)}" data-lo="${esc(x.o.id)}" aria-label="This line doesn't answer this objective">✕</button></li>`).join('')}</ul></details>` : ''}
@@ -460,7 +505,7 @@ function anatomyView(arg, kind = 'anatomy') {
   if (!weeks.length) return `<div class="hub-empty"><h2>${name}</h2><p>${loaded.has(kind) ? 'Your lists appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
   const all = weeks.reduce((t, w) => t + anaItems(w).length, 0), done = weeks.reduce((t, w) => t + anaDone(w), 0);
   const w = weeks.find(x => x.id === arg);
-  const crumb = `<p class="label"><a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}</p>`;
+  const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
   if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.</p></div></header>
     <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
       return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
@@ -496,7 +541,7 @@ function miniView(arg) {
   const weeks = miniWeeks();
   if (!weeks.length) return `<div class="hub-empty"><h2>Mini cases</h2><p>${loaded.has('mini') ? 'Your mini cases appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
   const [wid, cid] = String(arg || '').split('/'), w = weeks.find(x => x.id === wid), c = w && arr(w.cases).find(x => x.id === cid);
-  const crumb = `<p class="label"><a href="#/exam">Exam view</a>${w ? ' › <a href="#/mini">Mini cases</a>' : ''}${c ? ` › <a href="#/mini/${esc(w.id)}">Week ${esc(w.week)}</a>` : ''}</p>`;
+  const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ' › <a href="#/mini">Mini cases</a>' : ''}`)}${c ? ` › <a href="#/mini/${esc(w.id)}">Week ${esc(w.week)}</a>` : ''}</p>`;
   if (!w) { const all = weeks.flatMap(x => arr(x.cases).map(y => [x, y])), done = all.filter(([x, y]) => MC.tally(arr(y.questions), miniA(x)) === arr(y.questions).length).length;
     return `<header class="hub-head"><div>${crumb}<h2>Mini cases</h2><p class="sub">${done} of ${all.length} done. Done means every question answered correctly.</p></div></header><ul class="lo-list">${weeks.map(x => { const qs = arr(x.cases).flatMap(y => arr(y.questions)), d = arr(x.cases).filter(y => MC.tally(arr(y.questions), miniA(x)) === arr(y.questions).length).length;
       return `<li class="lo lo-row ${d === arr(x.cases).length ? 'ms-row-solid' : ''}"><a href="#/mini/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${d}/${arr(x.cases).length} cases · ${MC.tally(qs, miniA(x))}/${qs.length} questions</span></span></a></li>`; }).join('')}</ul>`; }
@@ -628,7 +673,7 @@ function render() {
   document.querySelectorAll('[data-route]').forEach(b => b.classList.toggle('on', b.dataset.route === route.view || (b.dataset.route === 'map' && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini', 'plan'].includes(route.view))));
   if (!show) return;
   const view = phone && !['case', 'exam', 'topic', 'lo', 'anatomy', 'histology', 'mini', 'plan'].includes(route.view) ? 'case' : route.view;
-  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'plan' ? planView() : view === 'lo' ? loPage(route.arg) : view === 'anatomy' || view === 'histology' ? anatomyView(route.arg, view) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
+  const html = (view === 'case' ? caseView(route.arg).replace('<!--today-->', todayStrip()) : view === 'exam' ? examView() : view === 'plan' ? planView(route.arg) : view === 'lo' ? loPage(route.arg) : view === 'anatomy' || view === 'histology' ? anatomyView(route.arg, view) : view === 'mini' ? miniView(route.arg) : topicView(route.arg));
   if (html !== lastHTML) {
     // Lists the student opened stay open when the page is drawn again.
     const sel = 'details[data-mini-ans], .lo[data-unit] details.lo-lines, details.lo-old, .hub-inner > details.lo-members', key = d => 'miniAns' in d.dataset ? 'mini' + [...d.closest('ol').children].indexOf(d.closest('li')) : (d.closest('.lo') || { dataset: {} }).dataset.unit + d.classList.contains('lo-marks');
@@ -646,7 +691,7 @@ function parseHash() {
   return m ? { view: m[1], arg: decodeURIComponent(m[2] || '') } : { view: '', arg: '' };
 }
 function onRoute() {
-  route = parseHash();
+  route = parseHash(); followPlan(route);
   if (route.view === 'card') { route.view = 'map'; schedule(); const id = route.arg; const go = () => { if (!API.openCard(id)) setTimeout(go, 400); }; go(); return; }
   if (route.view === 'review') { route.view = 'map'; schedule(); const go = () => { if (!API.ORDER.length) return setTimeout(go, 400); API.startQuiz(API.quizDue().slice(0, 12), 'Due reviews'); }; go(); return; }
   if (route.view === 'map') API.showMap();
@@ -673,6 +718,7 @@ function onClick(e) {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
+  if ('planFrom' in d) planFrom = d.planFrom;   // the label for the breadcrumbs on the page it opens
   if (d.planView) { planMode = d.planView; lastHTML = ''; schedule(); return; }
   if (d.caseTab) { caseTab = d.caseTab; lastHTML = ''; schedule(); return; }
   if (d.loOpen) { focusFor = d.lo ? { id: d.loOpen, lo: d.lo } : null; location.hash = '#/card/' + d.loOpen; return; }

@@ -32,6 +32,8 @@ and Quiz, Study view and Practice question (SAQ or SBA, marked). The
 Integration tab puts the case's cards in a column per discipline with the
 connections that cross between them.
 
+The **study plan** (`#/plan`) is Atticus's day-by-day plan: a tick box per row, work finished ahead of its day shown done on today, and earlier days' finished work under "Done on earlier days". A group of LOs opens `#/plan/<id>` with only those LOs. Pages opened from the plan show "Exam view › Study plan › <item>" to get back.
+
 The **exam view** (`#/exam`) lists the official objectives by topic and subtheme
 across every week, with the weeks each came up and what it builds on;
 by exam: December (default until 16 December), June,

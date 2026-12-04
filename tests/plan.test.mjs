@@ -22,3 +22,13 @@ test('topic view is A to Z and every LO is shown once, with its planned day', ()
   assert.equal(rows.filter(r => r.lo).length, 4);
   assert.equal(rows.find(r => r.key === 'fold').date, '2026-12-04');
 });
+
+test('a group of LOs opens its own page, other work its list, and parts join', () => {
+  assert.equal(P.link({ id: 'lo-pharm-1+2', los: ['a'], link: '#/exam' }), '#/plan/lo-pharm-1');
+  assert.equal(P.link({ id: 'anat-11', link: '#/anatomy/w11' }), '#/anatomy/w11');
+  assert.equal(P.link({ id: 'x', link: 'javascript:alert(1)' }), '');
+  const ds = [{ date: '2026-12-04', items: [{ id: 'lo-p-1', los: ['a', 'b'], minutes: 30, done: true }] }, { date: '2026-12-05', items: [{ id: 'lo-p-1+2', los: ['b', 'c'], minutes: 20 }] }];
+  const f = P.find(ds, 'lo-p-1+2');
+  assert.deepEqual([f.id, f.date, f.minutes, f.done, f.los], ['lo-p-1', '2026-12-05', 50, false, ['a', 'b', 'c']]);
+  assert.equal(P.find(ds, 'nope'), null);
+});
