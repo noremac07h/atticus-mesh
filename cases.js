@@ -50,8 +50,28 @@ function watch() {
   }
   return true;
 }
-let STUDY = null, planMode = 'day';
-const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
+let STUDY = null, planMode = 'day', JOBS = null;
+/* What Atticus's background jobs have left (doc atticus/status), as one line: the job running now, what's next, and roughly how long. */
+const JOB_NAMES = [['gapsrc', 'Finding where to read for each gap'], ['recheck', 'Matching notes to objectives'], ['anki', 'Placing Anki facts'], ['mini', 'Marking mini cases from recordings'], ['coverage', 'Marking objectives'], ['passages', 'Checking the rewritten paragraphs'], ['draw', 'Drawing diagrams'], ['miniOld', 'Older recordings'], ['gapcheck', 'Checking gap sources with Claude']];
+function jobsLine() {
+  if (!JOBS || !JOBS.jobs) return '';
+  const js = JOB_NAMES.map(([k, n]) => ({ n, ...(JOBS.jobs[k] || {}) })).filter(j => j.left > 0), ran = JOBS.ran ? new Date(JOBS.ran) : null;
+  const hm = h => h < 1 ? `${Math.max(5, Math.round(h * 60 / 5) * 5)} min` : `${Math.round(h * 2) / 2} h`;
+  const quiet = ran && Date.now() - ran > 40 * 60000 ? ` · last ran ${ran.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} (Mac asleep or Atticus closed?)` : '';
+  if (!js.length) return `<p class="sub jobs-line">Background work: all done${quiet}</p>`;
+  const [now, ...next] = js;
+  return `<p class="sub jobs-line">Background work: <b>${esc(now.n)}</b> · ${now.left} left${now.rate > 0 ? ` · about ${hm(now.left / now.rate)} while the Mac is awake` : ''}${next.length ? ` · then ${next.slice(0, 2).map(j => esc(j.n[0].toLowerCase() + j.n.slice(1))).join(', ')}` : ''}${quiet}</p>`;
+}
+/* Course file names without codes, underscores and "Copy" (the stored name is unchanged, so ✕ still matches). */
+function srcName(x) {
+  x = String(x).replace(/^Lecture: (?=.*\(Week)/, '');
+  const m = String(x).match(/^([^:]+?): (.+?)(, (?:p\.|slide|part) \d+)?$/);
+  if (!m || m[1] === 'Textbook') return String(x).replace(/^Textbook: /, '');
+  const name = m[2].replace(/_/g, ' ').replace(/ - Copy\b/gi, '').replace(/\b[A-Z]{1,3}[A-Za-z]*Path-?\s*/g, '').replace(/(\b\d+-+)?(2627-?)?Y1[\s-]*(Lec)?[\s-]*(W\d+)?(2627)?[\s-]*/g, '').replace(/\b(20)?26[-_ ]?(20)?27\b/g, '')
+    .replace(/\bWeek \d+\s*/g, '').replace(/([A-Za-z])-([A-Za-z])/g, '$1 $2').replace(/^\W+|\W+$/g, '').replace(/\s+/g, ' ').trim();
+  return `${m[1]}: ${name || m[2]}${m[3] || ''}`;
+}
+const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); } }, 300);
 /* The whole study plan, made by Atticus from what is left. Ticking is on Today's list; real results tick by themselves. */
 function planView() {
   const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
@@ -65,7 +85,7 @@ function planView() {
     return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
       ${window.MeshPlan.views(planMode, us, days).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
   }
-  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
+  return `<header class="hub-head"><div><p class="label"><a href="#/exam">Exam view</a></p><h2>Study plan</h2><p class="sub">Anatomy and pharmacology first, then week by week. Rebuilt each day from what you have finished.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
     ${left.map(d => { const items = arr(d.items), t = items.filter(i => !i.done).reduce((n, i) => n + (Number(i.minutes) || 0), 0);
       return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''} <span class="muted-note">${hm(t)} left</span></h3><ul class="lo-list">${items.map(i => `<li class="lo lo-row ${i.done ? 'ms-row-solid' : ''}">${/^#\/[a-z/0-9]+$/.test(i.link || '') ? `<a href="${esc(i.link)}">` : '<span>'}<span class="lo-head"><span class="lo-text">${esc(i.title)}</span><span class="muted-note">${i.done ? 'Done' : hm(Number(i.minutes) || 0)}${i.depth && !i.done ? ' · ' + esc(i.depth) : ''}</span></span>${/^#\/[a-z/0-9]+$/.test(i.link || '') ? '</a>' : '</span>'}</li>`).join('')}</ul></section>`; }).join('')}`;
 }
@@ -266,7 +286,7 @@ function loPage(key) {
   const point = (o, p) => { const ls = arr(p.lines).map(r => { const l = text(r); if (l) seen.add(r); return l; }).filter(Boolean);
     return `<section class="lo-point"><h4>${esc(p.t)} <span class="ms mk-${esc(p.s)}">${esc({ missing: 'Missing', mentioned: 'Mentioned', explained: 'Explained' }[p.s] || '')}</span></h4>
       ${prose(o, p, ls) ? `${prose(o, p, ls)}${[...new Map(ls.flatMap(l => l.pic ? [[l.pic.id, l.pic.html]] : [])).values()].join('')}${ls.filter(l => l.x).length ? `<ul>${ls.filter(l => l.x).map(l => `<li>${row(o, l)}</li>`).join('')}</ul>` : ''}<details class="lo-members lo-lines lo-exact"><summary>Your exact lines</summary><ul>${ls.filter(l => !l.x).map(l => `<li>${l.sub ? `<b>${esc(l.sub)}:</b> ` : ''}${row(o, l)}</li>`).join('')}</ul></details>` : groups(ls).map(g => `${g.sub ? `<p class="lo-sub">${esc(g.sub)}</p>` : ''}${g.items.length === 1 && !g.sub ? `<p>${row(o, g.items[0])}</p>` : `<ul>${g.items.map(l => `<li>${row(o, l)}</li>`).join('')}</ul>`}${[...new Map(g.items.flatMap(l => l.pic ? [[l.pic.id, l.pic.html]] : [])).values()].join('')}`).join('')}
-      ${p.s === 'explained' ? '' : `<div class="lo-hole"><b>${p.s === 'missing' ? 'Missing' : 'Not explained yet'}:</b> ${esc(p.need || p.t)}${(q => `<p class="lo-from">${(srcs => srcs.length ? `Where to look: ${srcs.map(x => `<span class="lo-srcs">${esc(x)} <button class="lo-x" data-lo-srcx="${esc(x)}" data-pt="${esc(p.t)}" data-lo="${esc(o.id)}" aria-label="Not useful for this gap" title="Not useful for this gap">✕</button></span>`).join(' · ')} · ` : '')(arr(p.src).filter(x => !arr(mapOf(o.id).srcRemoved).includes(p.t + '|' + x)))}<a href="https://europepmc.org/search?query=${encodeURIComponent('(' + q + ') AND PUB_TYPE:"review"')}" target="_blank" rel="noopener">Review papers ↗</a></p>`)(String(p.t).replace(/[^\p{L}\d -]/gu, ' ') + ' ' + o.text.replace(/\([^)]*\)/g, '').replace(/\b(outline|describe|explain|list|define|briefly|discuss|the|of|and|in|a|to)\b/gi, ' ').replace(/[^\p{L}\d -]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' '))}<div class="lo-acts"><button class="btn" data-lo-add="${esc(o.id)}" data-gap="${esc(p.t + (p.need ? ': ' + p.need : ''))}">Add what I know</button><button class="btn" data-lo-video="${esc(p.t)}" data-lo="${esc(o.id)}">Find a video</button><button class="linkbtn" data-lo-deep="${esc(p.t)}" data-lo="${esc(o.id)}">Too deep</button></div></div>`}</section>`; };
+      ${p.s === 'explained' ? '' : `<div class="lo-hole"><b>${p.s === 'missing' ? 'Missing' : 'Not explained yet'}:</b> ${esc(p.need || p.t)}${(q => `<p class="lo-from">${(srcs => srcs.length ? `Where to look: ${srcs.map(x => `<span class="lo-srcs">${esc(srcName(x))} <button class="lo-x" data-lo-srcx="${esc(x)}" data-pt="${esc(p.t)}" data-lo="${esc(o.id)}" aria-label="Not useful for this gap" title="Not useful for this gap">✕</button></span>`).join(' · ')} · ` : '')(arr(p.src).filter(x => !arr(mapOf(o.id).srcRemoved).includes(p.t + '|' + x)))}<a href="https://europepmc.org/search?query=${encodeURIComponent('(' + q + ') AND PUB_TYPE:"review"')}" target="_blank" rel="noopener">Review papers ↗</a></p>`)(String(p.t).replace(/[^\p{L}\d -]/gu, ' ') + ' ' + o.text.replace(/\([^)]*\)/g, '').replace(/\b(outline|describe|explain|list|define|briefly|discuss|the|of|and|in|a|to)\b/gi, ' ').replace(/[^\p{L}\d -]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' '))}<div class="lo-acts"><button class="btn" data-lo-add="${esc(o.id)}" data-gap="${esc(p.t + (p.need ? ': ' + p.need : ''))}">Add what I know</button><button class="btn" data-lo-video="${esc(p.t)}" data-lo="${esc(o.id)}">Find a video</button><button class="linkbtn" data-lo-deep="${esc(p.t)}" data-lo="${esc(o.id)}">Too deep</button></div></div>`}</section>`; };
   // The diagram, only while every passage it was drawn from is still shown.
   const diagram = o => { const d = mapOf(o.id).draw, pts = pointsOf(o); if (!d || !arr(d.from).length) return '';
     const live = new Set(pts.filter(p => p.text && prose(o, p, arr(p.lines).map(text).filter(Boolean))).map(p => p.text));
@@ -397,7 +417,7 @@ function examView() {
   if (examOpts.exam === 'osce') return osceView(tabs, skippedN);
   const narrow = ['december', 'june', 'all'].includes(examOpts.exam);
   const areaBtns = narrow ? `<div class="seg hub-tabs" role="group" aria-label="Area">${[['both', examOpts.exam === 'all' ? 'Everything' : 'Both'], ['khi', 'KHI'], ['anatomy', 'Anatomy'], ...(examOpts.exam === 'all' ? [['professional', 'Professional'], ['clinical', 'Clinical skills']] : [])].map(([k, l]) => `<button data-exam-area="${k}" aria-pressed="${examOpts.area === k}">${l}</button>`).join('')}</div>` : '';
-  return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === examOpts.exam).note)}</p><p class="sub">${all} ${examOpts.skipped ? 'not needed' : 'to study'} · ${solid} solid · ${none} with no card yet</p></div></header>${tabs} ${areaBtns}
+  return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === examOpts.exam).note)}</p><p class="sub">${all} ${examOpts.skipped ? 'not needed' : 'to study'} · ${solid} solid · ${none} with no card yet</p>${jobsLine()}</div></header>${tabs} ${areaBtns}
     <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN || Object.values(DB.rechecks).some(r => !r.undone) ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
