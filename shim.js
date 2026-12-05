@@ -265,6 +265,9 @@
       collection: name => collRef(path + "/" + name),
       async get() { await connect(); await loadDoc(path); return docSnapshot(path); },
       async set(data) { await connect(); return write(path, () => clone(data)); },
+      // fn changes the newest copy on the server (read and written as one versioned step), so a change Atticus made
+      // a second ago is kept: only what fn touches changes.
+      async change(fn) { await connect(); return write(path, old => { const out = old ? clone(old) : {}; fn(out); return out; }); },
       async update(data) {
         await connect();
         return write(path, old => {

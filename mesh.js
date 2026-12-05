@@ -242,6 +242,16 @@ function afterModelChange() {
   renderOverview();
   if (!firstFitDone && ORDER.length && (mode !== 'mine' || allLoaded())) { firstFitDone = true; fit(false); }
 }
+/* Change a doc from its newest copy on the server (see shim change): for docs Atticus writes too. */
+async function changeDoc(name, id, fn, tries = 0) {
+  if (mode !== 'mine') return;
+  try { await col(name).doc(id).change(fn); }
+  catch (e) {
+    if (e && e.code === 'unavailable' && tries < 2) { await new Promise(r => setTimeout(r, 600 + Math.random() * 900)); return changeDoc(name, id, fn, tries + 1); }
+    toast('Couldn’t save that change. Check your connection and try again.');
+    throw e;
+  }
+}
 async function writeDoc(name, id, data, how = 'set', tries = 0) {
   if (mode !== 'mine') return; // the demo only changes memory
   const ref = col(name).doc(id);
@@ -3753,7 +3763,7 @@ addEventListener('resize', () => { if (ORDER.length) { applyState(); fit(false);
 window.__meshAPI = {
   get N() { return N; }, get ORDER() { return ORDER; }, get LINKS() { return LINKS; }, get FLAGS() { return FLAGS; }, get SESSIONS() { return SESSIONS; },
   get mode() { return mode; }, get meshRef() { return meshRef; }, get sample() { return sample; }, get box() { return box; }, get panelId() { return panelId; },
-  dom, esc, slug, toast, isPhone, quizChunks, quizDue, cardRecall, scheduleCard, startQuiz, askQuestion, writeDoc, writeMany, todayRows, onTodayAction,
+  dom, esc, slug, toast, isPhone, quizChunks, quizDue, cardRecall, scheduleCard, startQuiz, askQuestion, writeDoc, changeDoc, writeMany, todayRows, onTodayAction,
   logActivity, stripPhotos, isSlide, cleanPt, linkify, setView, morning, ERRCOPY, subtree,
   openBox() { lastFocus = document.activeElement; modal.hidden = false; quiz = null; lastErr = ''; },
   closeModal,
