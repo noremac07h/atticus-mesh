@@ -36,7 +36,10 @@ const S = window.MeshScope;
 let examOpts = { exam: S.defaultExam(Date.now()), area: 'both', uncovered: false, skipped: false };
 // The written exam being worked towards: what the case page counts and warns about.
 const writtenExam = () => (examOpts.exam === 'december' || examOpts.exam === 'june' ? examOpts.exam : S.defaultExam(Date.now()));
-const isSkipped = id => !!mapOf(id).skip;
+/* "Not relevant": for the exam current when they tapped it (skipFor); older marks without it count for every exam. */
+const nowExam = () => S.defaultExam(Date.now());
+const isSkipped = id => { const m = mapOf(id); return !!m.skip && (!m.skipFor || m.skipFor === nowExam()); };
+const examName = () => (S.EXAMS.find(x => x.id === nowExam()) || {}).label || '';
 let caseTab = 'objectives';
 
 /* ---------- Data ---------- */
@@ -344,11 +347,12 @@ function marks(u) {
   return `<details class="lo-members lo-lines lo-marks"><summary>${c.done} of ${c.all.length} points explained${c.left[0] ? ` · next: ${esc(c.left[0].need || c.left[0].t)}` : ''}</summary>${c.per.map(x => `${c.per.length > 1 ? `<p><b>${esc(x.o.text)}</b>${x.judged ? '' : ' <span class="muted-note">not checked yet</span>'}</p>` : ''}<ul>${x.pts.map(p => `<li><b class="mk-${p.s}">${word[p.s] || ''}</b> ${esc(p.t)}${p.need ? `: ${esc(p.need)}` : ''} ${p.s === 'explained' ? '' : `<button class="lo-x" data-lo-deep="${esc(p.t)}" data-lo="${esc(x.o.id)}">too deep</button>`}${arr(p.lines).length ? `<ul>${arr(p.lines).map(l => `<li class="muted-note">${esc(l.split('|').slice(3).join('|'))}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`).join('')}${c.wrong ? `<p class="lo-gaps">${c.wrong} open mistake${c.wrong === 1 ? '' : 's'} to fix first</p>` : ''}</details>`;
 }
 function tickRow(u) {
-  const c = coverage(u); if (!u.members.every(o => o.kind === 'official')) return '';
-  const t = examTick(u), ids = esc(u.members.map(o => o.id).join(','));
+  // Every objective, the group's too: known, test, or not relevant for this exam.
+  const c = coverage(u), t = examTick(u), ids = esc(u.members.map(o => o.id).join(','));
+  if (u.members.every(o => isSkipped(o.id))) return `<div class="lo-acts"><span class="ms">Not relevant · ${esc(examName())}</span><button class="linkbtn" data-lo-skip="${ids}" data-on="">Relevant after all</button></div>`;
   if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}</span>${c && c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>`;
   // Always there: some objectives they can reason out on the day (PC-type ones) and don't need to prove first.
-  return `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1" title="Counts as known: the study plan skips it">I know this</button>${c ? `<button class="btn" data-lo-test="${ids}">Test me</button>` : ''}${c && !c.complete ? '<span class="muted-note">Not every point is in your notes yet</span>' : ''}</div>`;
+  return `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1" title="Counts as known: the study plan skips it">I know this</button>${c ? `<button class="btn" data-lo-test="${ids}">Test me</button>` : ''}<button class="btn" data-lo-skip="${ids}" data-on="1" title="Not on the ${esc(examName())} exam for you: set aside until it's over">Not relevant</button>${c && !c.complete ? '<span class="muted-note">Not every point is in your notes yet</span>' : ''}</div>`;
 }
 const unitMastery = u => { const m = mastery(unitCards(u), unitGaps(u), unitShort(u)), c = coverage(u); return m.k === 'solid' && c && !c.complete ? { k: 'learning', label: 'Learning' } : m; };
 
@@ -360,11 +364,11 @@ function chip(c, oid) {
     <button class="lo-card" data-lo-open="${esc(c.id)}" data-lo="${esc(oid)}" title="${esc(arr(c.sections).join(', ') || 'Open the card')}"><span class="dot"></span>${esc(n.label)}</button>${c.by === 'you' ? '' : `<span class="auto-tag" title="Linked automatically: confirm or remove">auto</span><button class="lo-x ok" data-lo-ok="${esc(c.id)}" data-lo="${esc(oid)}" aria-label="Confirm ${esc(n.label)} answers this">✓</button>`}<button class="lo-x" data-lo-rm="${esc(c.id)}" data-lo="${esc(oid)}" aria-label="Remove ${esc(n.label)} from this objective">✕</button></span>`;
 }
 function loActions(ids, cards, text, canSkip) {
-  const has = cards.length > 0, off = ids.every(isSkipped);
+  const has = cards.length > 0;
   return `<div class="lo-acts">${has && ids.some(id => linesOf(id).length) ? `<button class="btn" data-lo-quiz="${esc(ids.join(','))}" data-title="${esc(text.slice(0, 60))}">Quiz</button>` : ''}
     <button class="btn" data-lo-ask="${esc(ids[0])}">Study view</button>
     <button class="btn" data-lo-practice="${esc(ids.join(','))}">Practice question</button>
-    <button class="linkbtn" data-lo-link="${esc(ids[0])}">+ Link a card</button>${canSkip ? `<button class="linkbtn" data-lo-skip="${esc(ids.join(','))}" data-on="${off ? '' : '1'}">${off ? 'Needed after all' : 'Not needed'}</button>` : ''}</div>`;
+    <button class="linkbtn" data-lo-link="${esc(ids[0])}">+ Link a card</button></div>`;
 }
 const areaPills = u => [...new Set(u.members.filter(o => o.kind === 'official').map(S.area))].map(a => ` <span class="pill">${esc(S.AREAS[a])}</span>`).join('')
   + (u.members.some(o => o.kind === 'official' && S.written(o)) && !u.members.some(o => S.onExam(o, 'december')) && writtenExam() === 'december' ? ' <span class="pill">June</span>' : '');
@@ -622,13 +626,17 @@ function caseView(id) {
       <ul class="lo-list">${live.map(u => loBlock(u, { groupUnder: true }).replace('<div class="lo-text">', u.members.some(o => uncovered.includes(o)) ? '<div class="lo-text"><span class="pill warn">not in group LOs</span> ' : '<div class="lo-text">')).join('')}</ul></section>`;
     const fold = (title, list) => list.length ? `<details class="lo-fold"><summary>${title} <span class="muted-note">${list.length}</span></summary><ul class="lo-list">${list.map(u => loBlock(u, { groupUnder: true })).join('')}</ul></details>` : '';
     const rest = a => units(off.filter(o => S.area(o) === a && !shown.has(o.id)));
-    body += fold('Professional competencies: June exam', rest('professional')) + fold('Clinical skills: OSCE', rest('clinical')) + fold('Not needed', gone);
-    if (extras.length) body += `<section><h3>Your group's extras <span class="muted-note">not in the official list</span></h3><ul class="lo-list">${groupUnits(extras).map(u => loBlock(u)).join('')}</ul></section>`;
+    body += fold('Professional competencies: June exam', rest('professional')) + fold('Clinical skills: OSCE', rest('clinical')) + fold('Not relevant', gone);
+    if (extras.some(o => !isSkipped(o.id))) body += `<section><h3>Your group's extras <span class="muted-note">not in the official list</span></h3><ul class="lo-list">${groupUnits(extras.filter(o => !isSkipped(o.id))).map(u => loBlock(u)).join('')}</ul></section>`;
+    body += fold('Not relevant: group extras', groupUnits(extras.filter(o => isSkipped(o.id))));
   } else if (grp.length) {
+    const goneGrp = [];
     for (const part of [1, 2]) {
-      const list = grp.filter(o => (o.part || 1) === part);
+      const all = grp.filter(o => (o.part || 1) === part), list = all.filter(o => !isSkipped(o.id)), gone = all.filter(o => isSkipped(o.id));
+      if (gone.length) goneGrp.push(...gone);
       if (list.length) body += `<section><h3>Group objectives · part ${part} <span class="muted-note">${part === 1 ? 'Tuesday' : 'Friday'}</span></h3><ul class="lo-list">${groupUnits(list).map(u => loBlock(u)).join('')}</ul></section>`;
     }
+    if (goneGrp.length) body += `<details class="lo-fold"><summary>Not relevant <span class="muted-note">${goneGrp.length}</span></summary><ul class="lo-list">${groupUnits(goneGrp).map(u => loBlock(u)).join('')}</ul></details>`;
     body += `<p class="muted-note">The official objectives come the Tuesday after the case; Atticus reads them from the week's folder and maps your group's onto them.</p>`;
   } else body += `<p class="sub">No objectives for this case yet. Show your group objectives to Atticus and they appear here.</p>`;
   return head + body;
@@ -654,6 +662,11 @@ function examUnits() {
   if (examOpts.uncovered) us = us.filter(u => !unitCards(u).length);
   return us;
 }
+/* The bottom of the exam view: what they marked not relevant for this exam, to look through and bring back. */
+function notRelevantBox() {
+  const us = S.pick(units(official()), { ...examOpts, skipped: true }, isSkipped); if (!us.length) return '';
+  return `<details class="lo-fold lo-aside"><summary>Deemed not relevant for ${esc(examName())} <span class="muted-note">${us.length}</span></summary><ul class="lo-list">${us.map(u => `<li class="lo lo-row"><a href="#/lo/${encodeURIComponent(u.key)}"><span class="lo-text">${esc(u.text)}</span></a> <button class="linkbtn" data-lo-skip="${esc(u.members.map(o => o.id).join(','))}" data-on="">Relevant after all</button></li>`).join('')}</ul></details>`;
+}
 function examView() {
   const us = examUnits();
   if (!official().length) return `<div class="hub-empty"><h2>Exam view</h2><p>Your official objectives appear here once Atticus has read them from your PBL folders.</p></div>`;
@@ -668,7 +681,7 @@ function examView() {
   const narrow = ['december', 'june', 'all'].includes(examOpts.exam);
   const areaBtns = narrow ? `<div class="seg hub-tabs" role="group" aria-label="Area">${[['both', examOpts.exam === 'all' ? 'Everything' : 'Both'], ['khi', 'KHI'], ['anatomy', 'Anatomy'], ...(examOpts.exam === 'all' ? [['professional', 'Professional'], ['clinical', 'Clinical skills']] : [])].map(([k, l]) => `<button data-exam-area="${k}" aria-pressed="${examOpts.area === k}">${l}</button>`).join('')}</div>` : '';
   return `<header class="hub-head"><div><p class="label">Exam view</p><h2>Official objectives by topic</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === examOpts.exam).note)}</p><p class="sub">${all} ${examOpts.skipped ? 'not needed' : 'to study'} · ${solid} solid · ${none} with no card yet</p>${jobsLine()}</div></header>${tabs} ${areaBtns}
-    <div class="hub-filters">${skippedN || examOpts.skipped ? `<label><input type="checkbox" data-exam-opt="skipped"${examOpts.skipped ? ' checked' : ''}> Show not needed (${skippedN})</label>` : ''}
+    <div class="hub-filters">
       <label><input type="checkbox" data-exam-opt="uncovered"${examOpts.uncovered ? ' checked' : ''}> Only ones with no card</label>
       ${autoN || Object.values(DB.rechecks).some(r => !r.undone) ? `<button class="btn" data-hub="review-links">Check automatic links (${autoN})</button>` : ''}
       ${STUDY && arr(STUDY.days).length ? '<a class="btn" href="#/plan">Study plan</a>' : ''}
@@ -681,7 +694,7 @@ function examView() {
       const ok = n.filter(u => unitMastery(u).k === 'solid').length;
       return `<section class="topic"><h3><a href="#/topic/${encodeURIComponent(t)}">${esc(t)}</a> <span class="muted-note">${ok}/${n.length} solid</span></h3>
         ${Object.keys(subs).sort().map(s => `${s ? `<h4>${esc(s)}</h4>` : ''}<ul class="lo-list">${subs[s].map(loRow).join('')}</ul>`).join('')}</section>`;
-    }).join('')}`;
+    }).join('')}${notRelevantBox()}`;
 }
 
 /* ---------- Anatomy: every structure and task on the lab sheets ----------
@@ -823,7 +836,7 @@ function osceView(tabs, skippedN) {
       ${last && arr(last.missed).length ? `<details class="lo-members"><summary>Missed last time (${last.missed.length})</summary><ul>${last.missed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
       <div class="lo-acts"><button class="btn" data-osce-did="${esc(o.id)}">I practised this</button>${mine ? `<button class="linkbtn" data-osce-undo="${esc(o.id)}" data-run="${esc(mine.id)}">Undo my last</button>` : ''}
       <a class="btn" href="${LOHO}?skill=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">Station in LoHo</a>
-      <button class="linkbtn" data-lo-skip="${esc(o.id)}" data-on="${isSkipped(o.id) ? '' : '1'}">${isSkipped(o.id) ? 'Needed after all' : 'Not needed'}</button></div></li>`;
+      <button class="linkbtn" data-lo-skip="${esc(o.id)}" data-on="${isSkipped(o.id) ? '' : '1'}">${isSkipped(o.id) ? 'Relevant after all' : 'Not relevant'}</button></div></li>`;
   };
   return `<header class="hub-head"><div><p class="label">Exam view</p><h2>OSCE checklist</h2><p class="sub">${esc(S.EXAMS.find(x => x.id === 'osce').note)}</p><p class="sub">${done} of ${los.length} practised</p></div></header>${tabs}
     <p class="muted-note">To practise talking to a patient, say to Atticus: “Be my patient for a history station.” You can also give it a patient to play. Scores are practice feedback, not the school's mark sheet.</p>
@@ -957,7 +970,7 @@ function onClick(e) {
   if (d.loPractice) return practice(d.loPractice.split(','));
   if (d.exam) { examOpts.exam = d.exam; examOpts.area = 'both'; examOpts.skipped = false; lastHTML = ''; schedule(); return; }
   if (d.examArea) { examOpts.area = d.examArea; lastHTML = ''; schedule(); return; }
-  if (d.loSkip) { d.loSkip.split(',').forEach(id => saveMap(id, doc => { if (d.on) doc.skip = true; else delete doc.skip; })); return; }
+  if (d.loSkip) { d.loSkip.split(',').forEach(id => saveMap(id, doc => { if (d.on) { doc.skip = true; doc.skipFor = nowExam(); } else { delete doc.skip; delete doc.skipFor; } })); return; }
   if (d.osceDid) return saveOsce(d.osceDid, l => [...l, { id: 'y-' + Date.now().toString(36), at: new Date().toISOString(), by: 'you' }]);
   if (d.osceUndo) return saveOsce(d.osceUndo, l => l.filter(x => x.id !== d.run));
   if (d.loLink) return linkPicker(d.loLink);
