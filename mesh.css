@@ -926,4 +926,30 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .plan-box-btn.on { background: var(--ok); }
 .plan-box-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .plan-exam { color: var(--flag); font-weight: 600; }
+.plan-rate { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 .75rem 1.5em; margin-top: -.25rem; }
+.plan-chip { border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
+.plan-chip:hover { color: var(--ink); border-color: var(--ink-3); }
+.plan-chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.plan-chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.plan-anki { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
+.plan-structs, .plan-structs-due { flex-basis: 100%; font-size: 13px; }
+.plan-structs > summary { cursor: pointer; color: var(--ink-2); }
+.plan-structs ul, .plan-structs-due { list-style: none; margin: .4rem 0 0; padding: 0; }
+.plan-structs li, .plan-structs-due li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.ps-name { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.ps-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ps-back { flex-basis: 100%; }
+@media print { .plan-chip { display: none; } }
 .lo-row > span { display: block; padding: 10px 14px; }
+
+/* Organizing in the background: a small card in the corner while the mesh stays usable. */
+.bg-run { position: fixed; right: 18px; bottom: 18px; z-index: 45; width: 300px; max-width: calc(100vw - 36px); box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; font-size: 13px; color: var(--ink); }
+.bg-run[hidden] { display: none; }
+.bg-h { margin: 0 0 6px; font-weight: 600; display: flex; align-items: center; gap: 8px; line-height: 1.35; overflow-wrap: anywhere; }
+.bg-steps { margin: 4px 0 6px; font-size: 12.5px; }
+.bg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.bg-spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--ink-2); border-radius: 50%; animation: bg-spin 0.9s linear infinite; }
+@keyframes bg-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bg-spin { animation: none; } }
+@media (max-width: 700px) { .bg-run { left: 8px; right: 8px; width: auto; max-width: none; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
+@media print { .bg-run { display: none; } }

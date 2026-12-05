@@ -50,7 +50,8 @@ function watch() {
   }
   return true;
 }
-let STUDY = null, planMode = 'day', JOBS = null, TICKS = {};
+let STUDY = null, planMode = 'day', JOBS = null, TICKS = {}, RECALL = {}, RECALL_ON = false;
+const rerate = new Set();
 /* What Atticus's background jobs have left (doc atticus/status), as one line: the job running now, what's next, and roughly how long. */
 const JOB_NAMES = [['gapsrc', 'Finding where to read for each gap'], ['recheck', 'Matching notes to objectives'], ['anki', 'Placing Anki facts'], ['mini', 'Marking mini cases from recordings'], ['coverage', 'Marking objectives'], ['passages', 'Checking the rewritten paragraphs'], ['draw', 'Drawing diagrams'], ['miniOld', 'Older recordings'], ['gapcheck', 'Checking gap sources with Claude']];
 function jobsLine() {
@@ -72,7 +73,7 @@ function srcName(x) {
     .replace(/\bWeek \d+\s*/g, '').replace(/([A-Za-z])-([A-Za-z])/g, '$1 $2').replace(/^\W+|\W+$/g, '').replace(/\s+/g, ' ').trim();
   return `${m[1]}: ${name || m[2]}${m[3] || ''}`;
 }
-const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('ticks').onSnapshot(d => { TICKS = (d.exists && d.data().ids) || {}; schedule(); }, () => {}); } }, 300);
+const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('ticks').onSnapshot(d => { TICKS = (d.exists && d.data().ids) || {}; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('recall').onSnapshot(d => { RECALL = (d.exists && d.data().items) || {}; RECALL_ON = true; lastHTML = ''; schedule(); }, () => {}); } }, 300);
 /* The whole study plan, made by Atticus from what is left. Real results tick items by themselves:
    an LO group as soon as every LO in it is known here, other work when Atticus next looks (a few minutes). */
 const dayKey = (d0 = new Date()) => `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
@@ -80,7 +81,90 @@ const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` 
 const shortDay = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
 const losKnown = los => arr(los).length > 0 && arr(los).every(id => mapOf(id).examKnown);
 // Hand-ticked work (past papers, past MCQs, the days between exams) is done when ticked here; Atticus reads the ticks.
-const planDone = i => !!i.done || losKnown(i.los) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]);
+const planDone = i => !!i.done || (isReview(i) ? RECALL_ON && window.MeshRecall.reviewDone(i.id, RECALL) : losKnown(i.los) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]));
+/* Reviews: work ticked off comes back before its exam (recall.js). Rated when done; reviews graded when done. */
+const isReview = i => !!window.MeshRecall.parseReview(i && i.id);
+// Mocks, past MCQs, the review day and the days between exams aren't learned, so they aren't rated.
+const rateable = id => !!id && !/^(rev-|mixed|after-|saq-|mcq-)/.test(id);
+function saveRecall(items) {
+  RECALL = items; lastHTML = ''; schedule();
+  API.meshRef.collection('atticus').doc('recall').set({ items }).catch(() => API.toast('Couldn’t save that. Try again.'));
+}
+// What "not sure" goes on: share of points still to explain, and how well the cards are held.
+function recallEvidence(los) {
+  const ids = arr(los); if (!ids.length) return {};
+  const lefts = ids.map(id => { const m = mapOf(id); if (m.examKnown) return 0; if (!m.pointsSig) return null; const p = pointsOf({ id }); return p.length ? p.filter(x => x.s !== 'explained').length / p.length : null; }).filter(x => x != null);
+  const rec = [...new Set(ids.flatMap(id => cardsOf(id).map(c => c.id)))].map(id => API.cardRecall(id)).filter(r => r > 0);
+  const avg = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  return { left: avg(lefts), recall: avg(rec) };
+}
+function rateItem(id, rating) {
+  const R = window.MeshRecall, r = R.RATINGS.find(x => x.k === rating); if (!r) return;
+  const it = window.MeshPlan.find(arr(STUDY && STUDY.days), id) || {}, prev = RECALL[id] || null;
+  const info = { title: it.title || (prev && prev.title) || id, link: it.link || (prev && prev.link) || '', los: arr(it.los).length ? it.los : arr(prev && prev.los), minutes: Number(it.minutes) || (prev && prev.minutes) || 30, rating: r.k, auto: !r.grade };
+  // A first rating changed the same day starts again; after a review it counts as one more review.
+  const from = prev && prev.reps > 1 ? prev : prev && prev.pin ? { pin: prev.pin } : null;
+  rerate.delete(id);
+  saveRecall({ ...RECALL, [id]: R.rate(from, id, r.grade || R.autoGrade(recallEvidence(info.los)), new Date(), info) });
+}
+function gradeReview(id, g) {
+  const prev = RECALL[id]; if (!prev) return;
+  saveRecall({ ...RECALL, [id]: window.MeshRecall.rate(prev, id, +g, new Date()) });
+}
+/* The structures of an anatomy or histology item in the plan ("anat-11", "recap-11", "hist-12"). */
+function structuresOf(base) {
+  const m = /^(anat|recap|hist)-(\d+)$/.exec(base || ''); if (!m) return null;
+  const kind = m[1] === 'hist' ? 'histology' : 'anatomy', w = Object.values(DB[kind]).find(x => +x.week === +m[2]);
+  return w && anaItems(w).length ? { kind, w, items: arr(w.lists).flatMap(g => arr(g.items).map(i => ({ id: i.id, t: i.t, head: arr(g.heads).slice(-1)[0] || '' }))) } : null;
+}
+// One structure rated on its own: it gets its own reviews, on its list's review row.
+function rateStructure(base, itemId, k) {
+  const R = window.MeshRecall, r = R.RATINGS.find(x => x.k === k), L = structuresOf(base), i = L && L.items.find(x => x.id === itemId); if (!r || !r.grade || !i) return;
+  const it = window.MeshPlan.find(arr(STUDY && STUDY.days), base) || RECALL[base] || {}, key = base + '#' + itemId, prev = RECALL[key] || null;
+  const short = String(it.title || L.w.name || base).split(':')[0];
+  const info = { title: `${short}: ${i.t}`, parent: base, ptitle: it.title || short, name: i.t, link: `#/${L.kind}/${L.w.id}`, minutes: 2, rating: r.k, auto: false };
+  const from = prev && prev.reps > 1 ? prev : prev && prev.pin ? { pin: prev.pin } : null;
+  saveRecall({ ...RECALL, [key]: R.rate(from, key, r.grade, new Date(), info) });
+}
+const SHORT = { new: 'New', shaky: 'Shaky', relearning: 'Relearning', solid: 'Solid' };
+// Under a finished anatomy or histology row: each structure on its own.
+function structureList(base) {
+  const L = structuresOf(base); if (!L) return '';
+  const rated = L.items.filter(i => RECALL[base + '#' + i.id]).length;
+  return `<details class="plan-structs"><summary>Rate structures one by one <span class="muted-note">${rated ? `${rated} of ${L.items.length} rated` : `${L.items.length} structures`}: some you know well, others you don't</span></summary><ul>${L.items.map(i => { const e = RECALL[base + '#' + i.id];
+    return `<li><span class="ps-name">${esc(i.t)}${i.head ? ` <span class="muted-note">${esc(i.head)}</span>` : ''}</span><span class="ps-chips">${Object.entries(SHORT).map(([k, l]) => `<button class="plan-chip" data-rs="${esc(base + '|' + i.id + '|' + k)}" aria-pressed="${!!e && e.rating === k}">${l}</button>`).join('')}</span>${e ? `<span class="muted-note ps-back">${esc(backNote(e))}</span>` : ''}</li>`; }).join('')}</ul></details>`;
+}
+function pinItem(id, how) { const e = RECALL[id]; if (e) saveRecall({ ...RECALL, [id]: window.MeshRecall.pin(e, id, how || null) }); }
+const ratingName = e => { const R = window.MeshRecall, r = R.RATINGS.find(x => x.k === e.rating); return e.auto ? `Atticus picked ${R.gradeName(e.hist && e.hist[0] ? e.hist[0].g : e.grade).toLowerCase()}` : r ? r.label : ''; };
+const backNote = e => e.pin === 'stop' ? 'Not coming back' : e.due ? `Back ${shortDay(e.due)}` : 'No more reviews before its exam';
+// Something shaky: in the evening Atticus unsuspends its LoHo Anki cards (found by their week and topic tags).
+function ankiLine(e) {
+  if (!window.MeshRecall.shaky(e) || !e.due) return '';
+  return `<span class="plan-anki">🗂 This evening Atticus unsuspends its LoHo Anki cards, new and seen before (up to ${ANKI_CAP} a night across shaky topics, while Anki is open).</span>`;
+}
+const ANKI_CAP = 40;
+// Under a finished row: how well they know it, then when it comes back.
+function rateLine(i) {
+  const id = window.MeshPlan.base(i.id); if (!rateable(id) || !RECALL_ON) return '';
+  const e = RECALL[id], parts = id.includes('#') ? '' : structureList(id);
+  if (!e || rerate.has(id)) return `<li class="plan-rate"><span class="muted-note">How well do you know it${parts ? ' as a whole' : ''}?</span> ${window.MeshRecall.RATINGS.map(r => `<button class="plan-chip" data-rate="${esc(id + '|' + r.k)}">${esc(r.label)}</button>`).join('')}${parts}</li>`;
+  return `<li class="plan-rate"><span class="muted-note">${esc(ratingName(e))} · ${esc(backNote(e))}</span> ${e.pin === 'stop' ? `<button class="plan-chip" data-rpin="${esc(id)}|">Bring it back</button>` : `<button class="plan-chip" data-rpin="${esc(id)}|${e.pin === 'more' ? '' : 'more'}" aria-pressed="${e.pin === 'more'}">More often</button><button class="plan-chip" data-rpin="${esc(id)}|stop">I’ve got it: stop</button>`}${e.reps === 1 && !id.includes('#') ? `<button class="plan-chip" data-rchange="${esc(id)}">Change</button>` : ''}${ankiLine(e)}${parts}</li>`;
+}
+// Under a review row: how it went, for the list (or item) and each structure due on it.
+function gradeLine(i, done) {
+  const R = window.MeshRecall, due = R.inReview(i.id, RECALL);
+  if (done || !due.length) { const p = R.parseReview(i.id), e = p && (RECALL[p.id] || Object.entries(RECALL).find(([id]) => R.baseOf(id) === p.id)?.[1]); return e ? `<li class="plan-rate"><span class="muted-note">${esc(backNote(e))}</span></li>` : ''; }
+  const btns = id => R.GRADES.map(g => `<button class="plan-chip" data-rgrade="${esc(id + '|' + g.g)}">${g.label}</button>`).join('');
+  const whole = due.find(([id]) => !id.includes('#')), parts = due.filter(([id]) => id.includes('#'));
+  return `<li class="plan-rate">${whole ? `<span class="muted-note">After it, how did it go${parts.length ? ' as a whole' : ''}?</span> ${btns(whole[0])}${ankiLine(whole[1])}` : ''}${parts.length ? `<ul class="plan-structs-due">${parts.map(([id, e]) => `<li><span class="ps-name">${esc(e.name || e.title)}</span><span class="ps-chips">${btns(id)}</span></li>`).join('')}</ul>${parts.some(([, e]) => R.shaky(e)) && !whole ? ankiLine(parts.find(([, e]) => R.shaky(e))[1]) : ''}` : ''}</li>`;
+}
+// Everything that will come back, by day.
+function comingBack() {
+  const es = Object.entries(RECALL).filter(([, e]) => e && typeof e === 'object'); if (!es.length) return '';
+  const on = es.filter(([, e]) => e.due).sort((a, b) => a[1].due < b[1].due ? -1 : 1), off = es.filter(([, e]) => !e.due);
+  const row = ([id, e]) => `<li class="lo lo-row"><span class="lo-head"><span class="lo-text">${esc(e.title || id)}</span></span></li>${rateLine({ id })}`;
+  return `<details class="plan-past"><summary>Coming back <span class="muted-note">${on.length} to review before the exams${off.length ? ` · ${off.length} not coming back` : ''}</span></summary><p class="muted-note">Anatomy, histology and mini cases come back up to the 15th, before the spotter; everything else up to the 14th. What you know well comes back less often, but always once near the end.</p><ul class="lo-list">${[...on, ...off].map(row).join('')}</ul></details>`;
+}
 function togglePlanTick(id) {
   const ids = { ...TICKS }; if (ids[id]) delete ids[id]; else ids[id] = new Date().toISOString();
   TICKS = ids; lastHTML = ''; schedule();
@@ -116,12 +200,12 @@ function planView(arg) {
   for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
   shown.sort((a, b) => a.date < b.date ? -1 : 1);
   const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
-    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)); }).join('')}</ul></section>`; };
+    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : ''); }).join('')}</ul></section>`; };
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
-  const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true))).join('')}</ul></section>`).join('')}</details>` : '';
-  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">Anatomy with the LOs on the same system, and pharmacology, first; then week by week. Work you finish ahead of its day moves, done, onto today, and the rest of the plan is rebuilt around it.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
-    ${shown.map(dayList).join('')}${record}`;
+  const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true)) + (isReview(i) ? '' : rateLine(i))).join('')}</ul></section>`).join('')}</details>` : '';
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">Anatomy with the LOs on the same system, and pharmacology, first; then week by week. Work you finish ahead of its day moves, done, onto today, and the rest of the plan is rebuilt around it. Say how well you know what you finish and it comes back for review before its exam.</p>${jobsLine()}${arr(STUDY.changes).map(c => `<p class="muted-note">${esc(c)}</p>`).join('')}</div></header>${seg}
+    ${shown.map(dayList).join('')}${comingBack()}${record}`;
 }
 /* One group of LOs from the plan ("Pharmacology part 1"): only its LOs, each ticked when known. */
 function planGroup(id, days) {
@@ -520,7 +604,7 @@ function anatomyView(arg, kind = 'anatomy') {
   const all = weeks.reduce((t, w) => t + anaItems(w).length, 0), done = weeks.reduce((t, w) => t + anaDone(w), 0);
   const w = weeks.find(x => x.id === arg);
   const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
-  if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.</p></div></header>
+  if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.${kind === 'histology' ? '' : ' Practical tasks are optional and never count.'}</p></div></header>
     <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
       return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
   const see = anaTicks(w, 'see'), fn = anaTicks(w, 'fn'), task = anaTicks(w, 'task');
@@ -533,7 +617,7 @@ function anatomyView(arg, kind = 'anatomy') {
   return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2><p class="sub">${anaItems(w).length ? `${anaDone(w)} of ${anaItems(w).length} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.'}</p></div></header>
     ${anaItems(w).length ? `<div class="hub-filters"><label><input type="checkbox" data-ana-only${anaOnly ? ' checked' : ''}> Only what’s left</label></div>` : ''}
     ${arr(w.lists).map(g => grp(g, arr(g.items).map(i => li(g, i)).join(''))).join('')}
-    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length ? '' : ' open'}><summary>Practical tasks</summary>${arr(w.tasks).map(g => grp(g, arr(g.items).map(i => anaOnly && task[i.id] ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}"><span class="ana-name">${esc(i.t)}</span>${box('task', i.id, task[i.id], 'Done')}</li>`).join(''))).join('')}</details>` : ''}`;
+    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(g => grp(g, arr(g.items).map(i => anaOnly && task[i.id] ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}"><span class="ana-name">${esc(i.t)}</span>${box('task', i.id, task[i.id], 'Done')}</li>`).join(''))).join('')}</details>` : ''}`;
 }
 async function saveAna(week, kind, item, on) {
   const before = DB.anatick[week], { id, ...rest } = before || {}, m = { ...(rest[kind] || {}) };
@@ -733,6 +817,11 @@ function onClick(e) {
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
   if (d.planTick) return togglePlanTick(d.planTick);
+  if (d.rate) { const [id, k] = d.rate.split('|'); return rateItem(id, k); }
+  if (d.rgrade) { const k = d.rgrade.lastIndexOf('|'); return gradeReview(d.rgrade.slice(0, k), d.rgrade.slice(k + 1)); }
+  if ('rpin' in d) { const k = d.rpin.lastIndexOf('|'); return pinItem(d.rpin.slice(0, k), d.rpin.slice(k + 1)); }
+  if (d.rchange) { rerate.add(d.rchange); lastHTML = ''; schedule(); return; }
+  if (d.rs) { const [base, item, k] = d.rs.split('|'); return rateStructure(base, item, k); }
   if ('planFrom' in d) planFrom = d.planFrom;   // the label for the breadcrumbs on the page it opens
   if (d.planView) { planMode = d.planView; lastHTML = ''; schedule(); return; }
   if (d.caseTab) { caseTab = d.caseTab; lastHTML = ''; schedule(); return; }

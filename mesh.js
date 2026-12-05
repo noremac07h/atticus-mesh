@@ -2162,7 +2162,7 @@ let lastFocus = null, draft = '', proposal = null, ctl = null, lastErr = '';
 try { draft = localStorage.getItem('sm-draft') || ''; } catch (e) {}
 const saveDraft = () => { try { draft ? localStorage.setItem('sm-draft', draft) : localStorage.removeItem('sm-draft'); } catch (e) {} };
 function openModal() { if (mode === 'demo' || mode === 'loading') return; reorgCtx = null; lastFocus = document.activeElement; modal.hidden = false; lastErr = ''; stepInput(); }
-function closeModal() { inboxRun = null; planCtx = null; if (ctl) ctl.abort(); if (proposal && proposal.slides) dropSlideUploads(proposal.slides.uploaded); slideRun = null; modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+function closeModal() { bgBack(); inboxRun = null; planCtx = null; if (ctl) ctl.abort(); if (proposal && proposal.slides) dropSlideUploads(proposal.slides.uploaded); slideRun = null; modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
 $('#open-add').onclick = openModal;
 $('#open-palace').onclick = () => { if (window.__palaceUI) window.__palaceUI.open(); };
 modal.addEventListener('click', e => { if (e.target === modal && !ctl) closeModal(); });
@@ -2180,7 +2180,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '-') $('#z-out').click();
 });
 const MAX_CHARS = 60000;
-const NOTE = 'Claude runs through Atticus on your Mac, on your Claude Pro plan. Long sessions take a minute or two.';
+const NOTE = 'Claude runs through Atticus on your Mac, on your Claude Pro plan. It works in the corner while you keep studying; long sessions take a minute or two.';
 function stepInput() {
   const canAI = !!sample && mode === 'mine';
   box.innerHTML = `<h2 id="m-title">Add a study transcript</h2>
@@ -2190,8 +2190,9 @@ function stepInput() {
     ${canAI ? `<p class="slides-pick">Or <label for="sl-file">upload lecture slides</label> (PowerPoint or PDF). Claude drafts cards from them in gray, marked “from slides”, for you to keep.<input type="file" id="sl-file" accept=".pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden></p>` : ''}
     ${!canAI ? `<div class="m-err">${mode !== 'mine' ? 'Adding transcripts needs your saved mesh, which isn’t available in this view.' : 'Claude isn’t available in this view, so transcripts can’t be organized right now. Claude runs through Atticus: check Atticus is open on your Mac.'}</div>` : ''}
     ${lastErr ? `<div class="m-err">${esc(lastErr)}</div>` : ''}
+    ${bg ? `<p class="muted-note">Claude is still on your last one (in the corner). Paste this now and organize it once that one is reviewed.</p>` : ''}
     <div class="m-foot"><span class="note" id="tx-note">${NOTE}</span>
-      <button class="btn" data-m="cancel">Cancel</button><button class="btn-accept" data-m="go" ${canAI ? '' : 'disabled'}>Organize it</button></div>`;
+      <button class="btn" data-m="cancel">Cancel</button><button class="btn-accept" data-m="go" ${canAI && !bg ? '' : 'disabled'}>Organize it</button></div>`;
   const tx = $('#tx'); tx.focus();
   const note = () => { const n = tx.value.length; $('#tx-note').textContent = n > MAX_CHARS ? `This is ${n.toLocaleString()} characters. Split it into parts under ${MAX_CHARS.toLocaleString()} and add them one at a time.` : NOTE; };
   tx.addEventListener('input', () => { draft = tx.value; saveDraft(); note(); });
@@ -2468,54 +2469,85 @@ async function slidesDraft() {
     slideRun = null; stepInput();
   }
 }
+/* Organizing runs in the background: the modal closes, a small card in the corner shows how it's going,
+   and the rest of the mesh stays usable. When it's ready the card opens the review. One run at a time. */
+let bg = null, reviewFromBg = null;
+const bgBox = document.createElement('aside'); bgBox.className = 'bg-run'; bgBox.hidden = true; bgBox.setAttribute('aria-live', 'polite'); document.body.appendChild(bgBox);
+// A name for the run until Claude names it: the transcript's first words.
+const firstWords = t => { const w = String(t).replace(/\s+/g, ' ').trim().split(' ').slice(0, 7).join(' '); return w.length > 48 ? w.slice(0, 48) + '…' : w; };
+function renderBg() {
+  if (!bg) { bgBox.hidden = true; bgBox.innerHTML = ''; return; }
+  bgBox.hidden = false;
+  const head = bg.reorg ? `Reorganizing ${esc(bg.reorg.label)}` : `Organizing: ${esc(bg.title)}`;
+  if (bg.state === 'running') bgBox.innerHTML = `<p class="bg-h"><span class="bg-spin" aria-hidden="true"></span>${head}</p>
+    <ul class="steps bg-steps">${bg.steps.map((st, j) => `<li class="${j < bg.at ? 'done' : j === bg.at ? 'active' : ''}"><span class="s-ico">${j < bg.at ? '✓' : ''}</span>${esc(st)}</li>`).join('')}</ul>
+    <p class="muted-note">${esc(bg.note)}</p><div class="bg-foot"><button class="btn" data-bg="stop">Stop</button></div>`;
+  else if (bg.state === 'ready') { const k = bg.proposal.items, n = k.filter(x => x.kind === 'node').length, u = k.filter(x => x.kind === 'update').length, f = k.filter(x => x.kind === 'flag').length, mv = k.filter(x => x.kind === 'move').length;
+    bgBox.innerHTML = `<p class="bg-h">✓ ${bg.reorg ? `Ready: ${esc(bg.reorg.label)}` : `Ready: ${esc(bg.proposal.title || bg.title)}`}</p><p class="muted-note">${bg.reorg ? `${mv} move${mv === 1 ? '' : 's'}` : `${n} new, ${u} update${u === 1 ? '' : 's'}${f ? `, ${f} possible mistake${f === 1 ? '' : 's'}` : ''}`}. Nothing is saved until you approve it.</p><div class="bg-foot"><button class="btn" data-bg="drop">Discard</button><button class="btn-accept" data-bg="review">Review</button></div>`; }
+  else bgBox.innerHTML = `<p class="bg-h">${head}</p><p class="muted-note">${esc(bg.error)}</p><div class="bg-foot"><button class="btn" data-bg="drop">Dismiss</button>${bg.reorg ? '' : '<button class="btn-accept" data-bg="open">Open transcript</button>'}</div>`;
+}
+bgBox.addEventListener('click', e => {
+  const b = e.target.closest('[data-bg]'); if (!b || !bg) return;
+  const a = b.dataset.bg;
+  if (a === 'stop') { if (bg.ctl) bg.ctl.abort(); return; }
+  if (a === 'drop') { if (bg.state === 'ready' && !confirm('Discard what Claude organized? Your transcript stays in Add.')) return; bg = null; renderBg(); return; }
+  if (a === 'open') { bg = null; renderBg(); openModal(); return; }
+  if (a === 'review') {
+    if (!modal.hidden && !confirm('Close what’s open and review this?')) return;
+    const r = bg; bg = null; renderBg();
+    lastFocus = document.activeElement; modal.hidden = false; lastErr = '';
+    proposal = r.proposal; inboxRun = r.inbox; reorgCtx = r.reorg; reviewFromBg = r;
+    stepReview();
+  }
+});
+// Review closed without saving: it waits in the corner again.
+function bgBack() { if (reviewFromBg && proposal === reviewFromBg.proposal) { bg = { ...reviewFromBg, state: 'ready' }; renderBg(); } reviewFromBg = null; }
 async function stepProcessing(transcript, reorg = null) {
+  if (bg) { toast('Claude is still on the last one: review it from the corner first.'); return; }
   lastErr = '';
   const mp = reorg ? meshForPrompt('', { scope: reorg.id }) : meshForPrompt(transcript, { gaps: true });
   const { text: meshText, back } = mp;
   let alias = null; if (reorg) for (const k in back) if (back[k] === reorg.id) alias = k;
   const steps = reorg ? [`Reading everything inside ${reorg.label}`, 'Choosing the new groups', 'Placing every concept', 'Checking nothing was left out']
     : [`Found the ${mp.sent} of your ${ORDER.length} concepts this touches`, 'Organizing what you said', 'Writing it into sections', 'Fact-checking your statements'];
-  box.innerHTML = `<h2 id="m-title">Organizing…</h2><ul class="steps">${steps.map(s => `<li><span class="s-ico"></span>${s}</li>`).join('')}</ul>
-    <p class="progress-note" id="pnote">Waiting for Claude (through Atticus on your Mac)…</p>
-    <div class="m-foot"><button class="btn" data-m="stop">Stop</button></div>`;
-  const lis = box.querySelectorAll('.steps li');
-  let at = -1;
-  const setStep = i => { if (i <= at) return; at = i; lis.forEach((li, j) => { li.className = j < i ? 'done' : j === i ? 'active' : ''; li.querySelector('.s-ico').textContent = j < i ? '✓' : ''; }); };
-  setStep(0);
-  const timers = [];
-  ctl = new AbortController();
+  const run = bg = { title: firstWords(transcript), reorg, inbox: inboxRun, transcript, steps, at: 0, note: 'Waiting for Claude (through Atticus on your Mac)…', state: 'running', ctl: new AbortController() };
+  // The modal goes; the mesh stays usable while Claude works.
+  modal.hidden = true; inboxRun = null; reorgCtx = null; if (lastFocus && lastFocus.focus) lastFocus.focus();
+  const step = (i, note) => { if (bg !== run) return; if (i > run.at) run.at = i; if (note) run.note = note; renderBg(); };
+  step(1);
   try {
-    setStep(1);
     const out = await sample.json(reorg ? buildReorgPrompt(meshText, alias, reorg.label, reorg.how) : buildPrompt(transcript, meshText, mp.partial, inboxGaps()), {
-      modelTier: 'default', signal: ctl.signal, op: reorg ? 'reorganize' : 'organize',
+      modelTier: 'default', signal: run.ctl.signal, op: reorg ? 'reorganize' : 'organize',
       onText: ({ text }) => {
-        setStep(2);
+        const t = /"title"\s*:\s*"([^"]{3,80})"/.exec(text); if (t && !reorg) run.title = t[1];
         const n = (text.match(/"label"\s*:/g) || []).length, u = (text.match(/"heard"\s*:/g) || []).length;
-        const p = $('#pnote'); if (p) p.textContent = `Writing it up: ${n} new concept${n === 1 ? '' : 's'}, ${u} update${u === 1 ? '' : 's'} so far…`;
+        step(2, `Writing it up: ${n} new concept${n === 1 ? '' : 's'}, ${u} update${u === 1 ? '' : 's'} so far…`);
       },
     });
-    timers.forEach(clearTimeout); ctl = null;
-    if (reorg) { const sc = subtree(reorg.id); sc.root = reorg.id; proposal = parseProposal(out, back, `Reorganize ${reorg.label}: ${reorg.how}`, sc); if (!proposal.title || proposal.title === 'Study session') proposal.title = `Reorganized ${reorg.label}`; }
+    let prop;
+    if (reorg) { const sc = subtree(reorg.id); sc.root = reorg.id; prop = parseProposal(out, back, `Reorganize ${reorg.label}: ${reorg.how}`, sc); if (!prop.title || prop.title === 'Study session') prop.title = `Reorganized ${reorg.label}`; }
     else {
-      proposal = parseProposal(out, back, transcript);
-      setStep(3); const pn = $('#pnote'); if (pn) pn.textContent = 'Fact-checking only what you said, with the most careful model…';
-      await factCheck(proposal);
+      prop = parseProposal(out, back, transcript);
+      step(3, 'Fact-checking only what you said, with the most careful model…');
+      await factCheck(prop, run.ctl);
     }
-    if (reorg && !proposal.items.some(p => p.kind === 'move')) { lastErr = 'Claude didn’t come back with any moves. Try describing the grouping more specifically.'; stepReorg(); return; }
-    if (!proposal.items.length) { lastErr = 'Claude didn’t find any medical concepts in that transcript. Check that the whole transcript was pasted.'; stepInput(); return; }
-    stepReview();
+    if (bg !== run) return;
+    if (reorg && !prop.items.some(p => p.kind === 'move')) throw { code: 'no_moves' };
+    if (!prop.items.length) throw { code: 'nothing_found' };
+    run.proposal = prop; run.state = 'ready'; run.ctl = null; renderBg();
   } catch (e) {
-    timers.forEach(clearTimeout); ctl = null;
-    if (modal.hidden) return;
-    if (e && e.code === 'cancelled') { reorg ? stepReorg() : stepInput(); return; }
-    lastErr = ERRCOPY[e && e.code] || 'Something went wrong talking to Claude. Your transcript is still here; try again.';
-    if (!reorg && e && e.code === 'atticus_off' && !inboxRun && mode === 'mine' && transcript.trim()) {
-      try { await saveForLater(transcript); draft = ''; saveDraft(); lastErr = 'Atticus isn’t running, so this was saved under “Waiting to add”. Open it from there on any device once Atticus is on.'; } catch (_) {}
+    if (bg !== run) return;
+    if (e && e.code === 'cancelled') { bg = null; renderBg(); toast(reorg ? 'Stopped.' : 'Stopped. Your transcript is still in Add.'); return; }
+    let msg = e && e.code === 'no_moves' ? 'Claude didn’t come back with any moves. Try describing the grouping more specifically.'
+      : e && e.code === 'nothing_found' ? 'Claude didn’t find any medical concepts in that transcript. Check that the whole transcript was pasted.'
+      : ERRCOPY[e && e.code] || 'Something went wrong talking to Claude. Your transcript is still here; try again.';
+    if (!reorg && e && e.code === 'atticus_off' && !run.inbox && mode === 'mine' && transcript.trim()) {
+      try { await saveForLater(transcript); draft = ''; saveDraft(); msg = 'Atticus isn’t running, so this was saved under “Waiting to add”. Open it from there on any device once Atticus is on.'; } catch (_) {}
     }
-    reorg ? stepReorg() : stepInput();
+    lastErr = msg; run.error = msg; run.state = 'error'; run.ctl = null; renderBg();
   }
 }
-async function factCheck(prop) {
+async function factCheck(prop, c) {
   const entries = [], refs = {};
   prop.items.forEach(p => {
     if (p.kind !== 'node' && p.kind !== 'update') return;
@@ -2525,10 +2557,8 @@ async function factCheck(prop) {
     entries.push({ ref, label: p.kind === 'node' ? d.label : N[d.id].label, said: d.said.slice(0, 1500), points });
   });
   if (!entries.length) return;
-  ctl = new AbortController();
   try {
-    const out = await sample.json(buildCheckPrompt(entries), { modelTier: 'complex', signal: ctl.signal, op: 'check' });
-    ctl = null;
+    const out = await sample.json(buildCheckPrompt(entries), { modelTier: 'complex', signal: c.signal, op: 'check' });
     const flags = arr(out && out.flags).map(f => {
       const d = refs[str(f.ref, 10)]; if (!d) return null;
       const why = str(f.why, 1200); if (!why) return null;
@@ -2542,7 +2572,6 @@ async function factCheck(prop) {
     const rows = flags.map(f => ({ group: 'Recommended corrections', kind: 'flag', data: f, label: `${labelOf(f.node)}: ${f.title}`, detail: f.why }));
     prop.items.splice(at < 0 ? prop.items.length : at, 0, ...rows);
   } catch (e) {
-    ctl = null;
     if (e && e.code === 'cancelled') throw e;
     prop.checkNote = 'The fact-check didn’t run this time, so nothing is flagged. Everything else is ready.';
   }
@@ -3603,7 +3632,7 @@ async function applyProposal(btn) {
   const movedIds = Object.keys(moved).filter(id => !retiring.has(id));
   const target = firstFlagNode || (movedIds.length ? parentNow[movedIds[0]] || movedIds[0] : null) || created.concepts[0] || Object.keys(updated)[0];
   newIds.clear(); created.concepts.forEach(id => newIds.add(id)); Object.keys(updated).forEach(id => newIds.add(id)); movedIds.forEach(id => newIds.add(id));
-  proposal = null; modal.hidden = true;
+  proposal = null; reviewFromBg = null; modal.hidden = true;
   const corr = fixedCount || keptCount ? ` · ${fixedCount} correction${fixedCount === 1 ? '' : 's'} applied${keptCount ? `, ${keptCount} kept as yours` : ''}` : '';
   toast((movedIds.length || retired.concepts.length ? `Reorganized: moved ${movedIds.length}, removed ${retired.concepts.length} old group${retired.concepts.length === 1 ? '' : 's'}, added ${created.concepts.length} new` : `Added ${created.concepts.length} new concept${created.concepts.length === 1 ? '' : 's'}, updated ${Object.keys(updated).length}, ${created.links.length} connection${created.links.length === 1 ? '' : 's'}`) + corr + palNote);
   const until = Date.now() + 6000;
@@ -3671,7 +3700,7 @@ box.addEventListener('click', e => {
   if (m === 'cancel') closeModal();
   if (m === 'go') { const t = $('#tx').value.trim(); if (!t) { $('#tx').focus(); return; } if (t.length > MAX_CHARS) return; draft = t; saveDraft(); stepProcessing(t); }
   if (m === 'stop' && ctl) ctl.abort();
-  if (m === 'back') { if (proposal && proposal.slides) { dropSlideUploads(proposal.slides.uploaded); slideRun = null; } reorgCtx ? stepReorg() : stepInput(); }
+  if (m === 'back') { reviewFromBg = null; if (proposal && proposal.slides) { dropSlideUploads(proposal.slides.uploaded); slideRun = null; } reorgCtx ? stepReorg() : stepInput(); }
   if (m === 'sl-go') slidesRead();
   if (m === 'sl-back') { slideRun = null; stepInput(); }
   if (m === 'reorg-go') { const how = $('#reorg-in').value.trim(); if (!how) { $('#reorg-in').focus(); return; } reorgCtx.how = how; stepProcessing('', reorgCtx); }
