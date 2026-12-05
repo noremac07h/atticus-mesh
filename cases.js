@@ -344,10 +344,11 @@ function marks(u) {
   return `<details class="lo-members lo-lines lo-marks"><summary>${c.done} of ${c.all.length} points explained${c.left[0] ? ` · next: ${esc(c.left[0].need || c.left[0].t)}` : ''}</summary>${c.per.map(x => `${c.per.length > 1 ? `<p><b>${esc(x.o.text)}</b>${x.judged ? '' : ' <span class="muted-note">not checked yet</span>'}</p>` : ''}<ul>${x.pts.map(p => `<li><b class="mk-${p.s}">${word[p.s] || ''}</b> ${esc(p.t)}${p.need ? `: ${esc(p.need)}` : ''} ${p.s === 'explained' ? '' : `<button class="lo-x" data-lo-deep="${esc(p.t)}" data-lo="${esc(x.o.id)}">too deep</button>`}${arr(p.lines).length ? `<ul>${arr(p.lines).map(l => `<li class="muted-note">${esc(l.split('|').slice(3).join('|'))}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`).join('')}${c.wrong ? `<p class="lo-gaps">${c.wrong} open mistake${c.wrong === 1 ? '' : 's'} to fix first</p>` : ''}</details>`;
 }
 function tickRow(u) {
-  const c = coverage(u); if (!c || !u.members.every(o => o.kind === 'official')) return '';
+  const c = coverage(u); if (!u.members.every(o => o.kind === 'official')) return '';
   const t = examTick(u), ids = esc(u.members.map(o => o.id).join(','));
-  if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}</span>${c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>`;
-  return c.complete ? `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1">I know this</button><button class="btn" data-lo-test="${ids}">Test me</button></div>` : '<p class="lo-gaps">Missing information: no tick yet</p>';
+  if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}</span>${c && c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>`;
+  // Always there: some objectives they can reason out on the day (PC-type ones) and don't need to prove first.
+  return `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1" title="Counts as known: the study plan skips it">I know this</button>${c ? `<button class="btn" data-lo-test="${ids}">Test me</button>` : ''}${c && !c.complete ? '<span class="muted-note">Not every point is in your notes yet</span>' : ''}</div>`;
 }
 const unitMastery = u => { const m = mastery(unitCards(u), unitGaps(u), unitShort(u)), c = coverage(u); return m.k === 'solid' && c && !c.complete ? { k: 'learning', label: 'Learning' } : m; };
 
