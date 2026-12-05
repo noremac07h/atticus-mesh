@@ -953,3 +953,7 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 @media (prefers-reduced-motion: reduce) { .bg-spin { animation: none; } }
 @media (max-width: 700px) { .bg-run { left: 8px; right: 8px; width: auto; max-width: none; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
 @media print { .bg-run { display: none; } }
+/* Test me and practice SAQs: the correction for something said wrong, and a correction they gave. */
+.tm-fix { color: var(--ok); font-size: 13px; }
+.tm-left { padding-left: 1.2em; margin: .25rem 0 .5rem; } .tm-left li { margin: .3rem 0; }
+.pr-fixed { border-left: 3px solid var(--ok); }
