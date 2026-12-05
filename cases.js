@@ -50,7 +50,7 @@ function watch() {
   }
   return true;
 }
-let STUDY = null, planMode = 'day', JOBS = null, TICKS = {}, RECALL = {}, RECALL_ON = false;
+let STUDY = null, planMode = 'day', JOBS = null, TICKS = {}, RECALL = {}, RECALL_ON = false, MOVES = [], REFUSED_SEEN = '';
 const rerate = new Set();
 /* What Atticus's background jobs have left (doc atticus/status), as one line: the job running now, what's next, and roughly how long. */
 const JOB_NAMES = [['gapsrc', 'Finding where to read for each gap'], ['recheck', 'Matching notes to objectives'], ['anki', 'Placing Anki facts'], ['mini', 'Marking mini cases from recordings'], ['coverage', 'Marking objectives'], ['passages', 'Checking the rewritten paragraphs'], ['draw', 'Drawing diagrams'], ['miniOld', 'Older recordings'], ['gapcheck', 'Checking gap sources with Claude']];
@@ -62,7 +62,9 @@ function jobsLine() {
   const budget = JOBS.paused ? ` · Claude paused${JOBS.pausedUntil ? ' until ' + new Date(JOBS.pausedUntil).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''}` : JOBS.fast ? ' · fast mode' : JOBS.cap ? ` · ${JOBS.used || 0} of ${JOBS.cap} Claude requests today` : '';
   if (!js.length) return `<p class="sub jobs-line">Background work: all done${budget}${quiet}</p>`;
   const [now, ...next] = js;
-  return `<p class="sub jobs-line">Background work: <b>${esc(now.n)}</b> · ${now.left} left${now.rate > 0 ? ` · about ${hm(now.left / now.rate)} while the Mac is awake` : ''}${next.length ? ` · then ${next.slice(0, 2).map(j => esc(j.n[0].toLowerCase() + j.n.slice(1))).join(', ')}` : ''}${budget}${quiet}</p>`;
+  // Same words as Atticus's bar: working on it now, or waiting for the Mac.
+  const live = JOBS.busy && ran && Date.now() - ran < 10 * 60000;
+  return `<p class="sub jobs-line">${live ? 'Working hard' : 'Background work, waiting'}: <b>${esc(now.n)}</b> · ${now.left} left${now.rate > 0 ? ` · about ${hm(now.left / now.rate)} while the Mac is awake` : ''}${next.length ? ` · then ${next.slice(0, 2).map(j => esc(j.n[0].toLowerCase() + j.n.slice(1))).join(', ')}` : ''}${budget}${quiet}</p>`;
 }
 /* Course file names without codes, underscores and "Copy" (the stored name is unchanged, so ✕ still matches). */
 function srcName(x) {
@@ -73,7 +75,7 @@ function srcName(x) {
     .replace(/\bWeek \d+\s*/g, '').replace(/([A-Za-z])-([A-Za-z])/g, '$1 $2').replace(/^\W+|\W+$/g, '').replace(/\s+/g, ' ').trim();
   return `${m[1]}: ${name || m[2]}${m[3] || ''}`;
 }
-const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('ticks').onSnapshot(d => { TICKS = (d.exists && d.data().ids) || {}; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('recall').onSnapshot(d => { RECALL = (d.exists && d.data().items) || {}; RECALL_ON = true; lastHTML = ''; schedule(); }, () => {}); } }, 300);
+const bootPlan = setInterval(() => { if (API.mode === 'mine' && API.meshRef) { clearInterval(bootPlan); API.meshRef.collection('atticus').doc('studyplan').onSnapshot(d => { STUDY = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('status').onSnapshot(d => { JOBS = d.exists ? d.data() : null; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('ticks').onSnapshot(d => { TICKS = (d.exists && d.data().ids) || {}; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('planmoves').onSnapshot(d => { const v = d.exists ? d.data() : {}; MOVES = arr(v.requests); const r = arr(v.refused), key = JSON.stringify(r); if (r.length && key !== REFUSED_SEEN) { REFUSED_SEEN = key; API.toast('Not moved: ' + r.map(x => x.reason).join(' ')); } lastHTML = ''; schedule(); }, () => {}); API.meshRef.collection('atticus').doc('recall').onSnapshot(d => { RECALL = (d.exists && d.data().items) || {}; RECALL_ON = true; lastHTML = ''; schedule(); }, () => {}); } }, 300);
 /* The whole study plan, made by Atticus from what is left. Real results tick items by themselves:
    an LO group as soon as every LO in it is known here, other work when Atticus next looks (a few minutes). */
 const dayKey = (d0 = new Date()) => `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
@@ -165,6 +167,19 @@ function comingBack() {
   const row = ([id, e]) => `<li class="lo lo-row"><span class="lo-head"><span class="lo-text">${esc(e.title || id)}</span></span></li>${rateLine({ id })}`;
   return `<details class="plan-past"><summary>Coming back <span class="muted-note">${on.length} to review before the exams${off.length ? ` · ${off.length} not coming back` : ''}</span></summary><p class="muted-note">Anatomy, histology and mini cases come back up to the 15th, before the spotter; everything else up to the 14th. What you know well comes back less often, but always once near the end.</p><ul class="lo-list">${[...on, ...off].map(row).join('')}</ul></details>`;
 }
+// Moving a row to another day: Atticus puts it there within a minute (and keeps it there through rebuilds).
+const movable = i => !planDone(i) && !i.fixed && !isReview(i) && !!i.id && !/^(saq|after)-/.test(i.id);
+function moveLine(i, dates, from) {
+  const base = window.MeshPlan.base(i.id), wait = MOVES.find(m => m.id === base);
+  if (wait) return `<p class="muted-note plan-move-line">Moving to ${esc(shortDay(wait.to))}…</p>`;
+  const opts = dates.filter(d => d !== from).map(d => `<option value="${esc(d)}">${esc(new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))}</option>`).join('');
+  return `<p class="plan-move-line"><label class="muted-note">Move to <select data-plan-move="${esc(base)}" aria-label="Move ${esc(i.title)} to another day"><option value="">Choose a day</option>${opts}</select></label></p>`;
+}
+function requestMove(id, to) {
+  if (!to) return;
+  MOVES = [...MOVES, { id, to, at: new Date().toISOString() }]; lastHTML = ''; schedule();
+  API.meshRef.collection('atticus').doc('planmoves').set({ requests: MOVES }).catch(() => API.toast('Couldn’t save that move. Try again.'));
+}
 function togglePlanTick(id) {
   const ids = { ...TICKS }; if (ids[id]) delete ids[id]; else ids[id] = new Date().toISOString();
   TICKS = ids; lastHTML = ''; schedule();
@@ -195,12 +210,13 @@ function planView(arg) {
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
   const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
   if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
-  const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.depth ? ' · ' + i.depth : '');
+  const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.depth ? ' · ' + i.depth : '') + (i.moved ? ' · moved by you' : '');
+  const moveDays = left.map(d => d.date);
   const exams = Object.fromEntries(arr(STUDY.exams).map(x => [x.date, x.name]));
   for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
   shown.sort((a, b) => a.date < b.date ? -1 : 1);
   const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
-    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3><ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : ''); }).join('')}</ul></section>`; };
+    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3>${d.over ? `<p class="plan-over">Over its time: ${esc(d.over)}. Move something or ask Atticus what to cut.</p>` : ''}<ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : '') + (movable(i) ? moveLine(i, moveDays, d.date) : ''); }).join('')}</ul></section>`; };
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
   const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true)) + (isReview(i) ? '' : rateLine(i))).join('')}</ul></section>`).join('')}</details>` : '';
@@ -839,6 +855,7 @@ function onChange(e) {
   if (t.dataset.ana) return saveAna(t.dataset.week, t.dataset.ana, t.dataset.item, t.checked);
   if ('anaOnly' in t.dataset) { anaOnly = t.checked; lastHTML = ''; schedule(); }
   if (t.dataset.examOpt) { examOpts[t.dataset.examOpt] = t.checked; lastHTML = ''; schedule(); }
+  if (t.dataset.planMove) return requestMove(t.dataset.planMove, t.value);
 }
 function onClick(e) {
   const b = e.target.closest('button, a'); if (!b) return;

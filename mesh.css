@@ -916,6 +916,9 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .dg-label { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; } .dg-gap { fill: var(--flag); stroke: none; }
 
 /* Study plan: a tick box beside each row (shows progress; real results tick it). */
+.plan-move-line { margin: -.2em 0 .5em 1.6em; font-size: .85em; }
+.plan-move-line select { font: inherit; margin-left: .3em; }
+.plan-over { margin: .1em 0 .4em; color: var(--bad); font-size: .9em; }
 .plan-box { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -.15em; border: 1.5px solid var(--ink-3); border-radius: 3px; flex: none; }
 .plan-box.on { background: var(--ok); border-color: var(--ok); position: relative; }
 .plan-box.on::after { content: ""; position: absolute; left: .3em; top: .08em; width: .25em; height: .5em; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
