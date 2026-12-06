@@ -2227,6 +2227,7 @@ function stepInput() {
     ${!canAI ? `<div class="m-err">${mode !== 'mine' ? 'Adding transcripts needs your saved mesh, which isn’t available in this view.' : 'Claude isn’t available in this view, so transcripts can’t be organized right now. Claude runs through Atticus: check Atticus is open on your Mac.'}</div>` : ''}
     ${lastErr ? `<div class="m-err">${esc(lastErr)}</div>` : ''}
     ${bg ? `<p class="muted-note">Claude is still on your last one (in the corner). Paste this now and organize it once that one is reviewed.</p>` : ''}
+    ${canAI && examStudy() ? `<label class="tx-review"><input type="checkbox" id="tx-exam"${localStorage.getItem('meshExamStudy') === '0' ? '' : ' checked'}> Exam study: tick off the December LOs it completes</label>` : ''}
     ${canAI ? `<label class="tx-review"><input type="checkbox" id="tx-review"${localStorage.getItem('meshReviewFirst') === '1' ? ' checked' : ''}> Let me review it before it's saved</label>` : ''}
     <div class="m-foot"><span class="note" id="tx-note">${NOTE}</span>
       <button class="btn" data-m="cancel">Cancel</button><button class="btn-accept" data-m="go" ${canAI && !bg ? '' : 'disabled'}>Organize it</button></div>`;
@@ -3202,10 +3203,14 @@ let INBOX = [], inboxRun = null, JOBS = [];
    Atticus (MeshTranscripts) cuts it where the topic turns, organizes each part against the notes the last one added,
    fact-checks what was said, sends lines that didn't land back through once, and saves as it goes, so nothing is lost
    if the page closes or the Mac sleeps. The 'queue' request only wakes it up. */
-async function queueTranscript(t) {
+/* "Exam study" (until the last December exam): once Atticus has marked the LOs the transcript's notes landed on, each one
+   now complete (every point explained, nothing wrong) is ticked known "from transcript" (ExamWeak in Atticus). Only
+   transcripts Atticus organizes; "Let me review it" ones don't tick. */
+const examStudy = () => new Date().toISOString().slice(0, 10) <= '2026-12-16';
+async function queueTranscript(t, exam = false) {
   const id = 't' + uid();
   try {
-    await meshRef.collection('inbox').doc(id).set({ kind: 'transcript', text: t, source: 'page', title: firstWords(t), at: new Date().toISOString(), status: 'queued' });
+    await meshRef.collection('inbox').doc(id).set({ kind: 'transcript', text: t, source: 'page', title: firstWords(t), at: new Date().toISOString(), status: 'queued', ...(exam ? { exam: true } : {}) });
   } catch (e) { lastErr = 'Couldn’t save it to hand to Atticus. Your transcript is still here; try again.'; stepInput(); return; }
   draft = ''; saveDraft(); modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus();
   toast('Atticus is organizing it. You can keep studying or close the page.');
@@ -3225,6 +3230,7 @@ function renderJobs() {
       return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h">✓ Added: ${title}</p>
         <p class="muted-note">${plural(real, 'part')} · ${sofar || 'nothing new'}${n(st.objectives) ? ` · ${plural(n(st.objectives), 'objective link')}` : ''}</p>
         <p class="muted-note">${n(st.lines)} lines read · ${n(st.replaced) ? `${n(st.replaced)} missed at first, sent through again · ` : ''}${left.length ? `<b>${left.length} still not on a card</b>` : 'every line is on a card'}. Objective links and anatomy ticks follow in a few minutes.</p>
+        ${j.exam ? `<p class="muted-note">${arr(j.ticked).length ? `<b>Ticked off ${plural(arr(j.ticked).length, 'LO')}</b> it completes; each comes back for review.` : 'Exam study: the LOs it completes are ticked off once they’re marked (usually within the hour).'}</p>` : ''}
         ${left.length ? `<details><summary>Lines not on a card</summary><ul class="job-left">${left.map(l => `<li>${esc(l)}</li>`).join('')}</ul></details>` : ''}
         <div class="bg-foot"><button class="btn" data-job-undo="${esc(j.id)}">Undo</button><button class="btn-accept" data-job-drop="${esc(j.id)}">OK</button></div></div>`;
     }
@@ -3245,6 +3251,8 @@ jobBox.addEventListener('click', async e => {
   if (d.jobUndo) {
     const j = JOBS.find(x => x.id === d.jobUndo); if (!j || !confirm(`Undo everything this transcript added (${arr(j.sessions).length} saved part${arr(j.sessions).length === 1 ? '' : 's'})?`)) return;
     for (const sid of arr(j.sessions).slice().reverse()) if (SESSIONS[sid]) await undoSession(sid);
+    // LOs it ticked off come off again (only ticks it made).
+    for (const lo of arr(j.ticked)) await changeDoc('lomap', lo, doc => { if (doc.examKnown && doc.examKnown.tx === j.id) delete doc.examKnown; }).catch(() => {});
     ref(j.id).delete().catch(() => {});
   }
 });
@@ -3810,7 +3818,8 @@ box.addEventListener('click', e => {
   if (m === 'cancel') closeModal();
   if (m === 'go') { const t = $('#tx').value.trim(); if (!t) { $('#tx').focus(); return; } if (t.length > MAX_CHARS) return;
     const rv = $('#tx-review'); if (rv) localStorage.setItem('meshReviewFirst', rv.checked ? '1' : '0');
-    if (rv && !rv.checked && !inboxRun) { queueTranscript(t); return; }
+    const ex = $('#tx-exam'); if (ex) localStorage.setItem('meshExamStudy', ex.checked ? '1' : '0');
+    if (rv && !rv.checked && !inboxRun) { queueTranscript(t, !!(ex && ex.checked)); return; }
     if (bg) { stepProcessing(t); return; }
     txRun = { parts: t.length > SPLIT_AT ? MeshOrganizer.splitTranscript(t) : [t], part: 0, inbox: inboxRun }; txStart(txRun); }
   if (m === 'stop' && ctl) ctl.abort();

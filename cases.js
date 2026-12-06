@@ -249,7 +249,7 @@ function planView(arg) {
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
   const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
   if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
-  const note = (i, done) => { if (done) return i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done'; const w = moveWait(i); return hmin(Number(i.minutes) || 0) + (w ? ` · moving to ${shortDay(w.to)}…` : i.moved ? ' · moved by you' : ''); };
+  const note = (i, done) => { if (done) return i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done'; const w = moveWait(i), wk = isReview(i) ? null : losWeak(i.los); return hmin(Number(i.minutes) || 0) + (wk ? ' · ' + missedIn(wk) : '') + (w ? ` · moving to ${shortDay(w.to)}…` : i.moved ? ' · moved by you' : ''); };
   const moveDays = left.map(d => d.date);
   const exams = Object.fromEntries(arr(STUDY.exams).map(x => [x.date, x.name]));
   for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
@@ -390,6 +390,23 @@ function coverage(u) {
   const wrong = API.FLAGS.filter(f => f.status === 'open' && cards.has(f.node)).length + bad.length;
   return { per, all, done, wrong, bad, left: all.filter(p => p.s !== 'explained'), complete: !wrong && per.every(x => x.judged && x.pts.length && x.pts.every(p => p.s === 'explained')) };
 }
+/* Practice exams (Atticus, ExamWeak): what a LoHo mock, practice question or weak-spot review missed is on the lomap doc,
+   weak { level: missed (not ticked yet) | shaky (ticked, missed once: a review row) | weak (missed again: unticked,
+   back in the plan) | solid, misses: [{ at, src, q }] }. */
+const WEAK_LABEL = { missed: 'Missed', shaky: 'Shaky', weak: 'Weak' }, WEAK_ORDER = ['weak', 'shaky', 'missed'];
+const unitWeak = u => u.members.map(o => mapOf(o.id).weak).filter(w => w && WEAK_LABEL[w.level]).sort((a, b) => WEAK_ORDER.indexOf(a.level) - WEAK_ORDER.indexOf(b.level))[0] || null;
+const losWeak = los => arr(los).map(id => mapOf(id).weak).filter(w => w && WEAK_LABEL[w.level]).sort((a, b) => WEAK_ORDER.indexOf(a.level) - WEAK_ORDER.indexOf(b.level))[0] || null;
+const lastMiss = w => arr(w && w.misses).slice(-1)[0] || null;
+const missedIn = w => { const m = lastMiss(w); return m ? `missed in ${m.src}` : ''; };
+const weakPill = w => w ? ` <span class="pill warn">${WEAK_LABEL[w.level]}${lastMiss(w) ? ': ' + esc(missedIn(w)) : ''}</span>` : '';
+// On the objective's page: what was missed, and what happens next.
+function weakDetail(u) {
+  const w = unitWeak(u); if (!w) return '';
+  const next = { missed: 'It stays in your plan where it is; look at this when you get there.', shaky: 'A short review of it is in your plan within a day or two. Get it right and it goes back to solid.', weak: 'Missed again, so the tick came off and it is back in your plan with real time. Tick it again once you know it; a review then checks it holds.' }[w.level];
+  return `<details class="lo-members lo-lines"><summary>${WEAK_LABEL[w.level]} · ${esc(missedIn(w))}</summary><p class="muted-note">${next}</p><ul>${arr(w.misses).slice().reverse().map(m => `<li><b>${esc(m.src)}</b> · ${esc(shortDay(String(m.at).slice(0, 10)))}${m.q ? `: ${esc(m.q)}` : ''}</li>`).join('')}</ul></details>`;
+}
+// Who ticked it: you, Atticus, or a transcript you added during exam study.
+const knownBy = t => t.from === 'transcript' ? 'from transcript' : t.by === 'atticus' ? 'Atticus' : 'you';
 // Exam ticks are kept apart from anything done in term. New information never removes one.
 const examTick = u => { const t = u.members.map(o => mapOf(o.id).examKnown); return t.every(Boolean) ? t[0] : null; };
 function marks(u) {
@@ -401,9 +418,9 @@ function tickRow(u) {
   // Every objective, the group's too: known, test, or not relevant for this exam.
   const c = coverage(u), t = examTick(u), ids = esc(u.members.map(o => o.id).join(','));
   if (u.members.every(o => isSkipped(o.id))) return `<div class="lo-acts"><span class="ms">Not relevant · ${esc(examName())}</span><button class="linkbtn" data-lo-skip="${ids}" data-on="">Relevant after all</button></div>`;
-  if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}</span>${c && c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>`;
+  if (t) return `<div class="lo-acts"><span class="ms ms-solid">Known · ${esc(knownBy(t))}</span>${weakPill(unitWeak(u))}${c && c.left.length ? `<span class="lo-gaps">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : ''}<button class="linkbtn" data-lo-tick="${ids}" data-on="">Undo</button></div>${weakDetail(u)}`;
   // Always there: some objectives they can reason out on the day (PC-type ones) and don't need to prove first.
-  return `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1" title="Counts as known: the study plan skips it">I know this</button>${c ? `<button class="btn" data-lo-test="${ids}">Test me</button>` : ''}<button class="btn" data-lo-skip="${ids}" data-on="1" title="Not on the ${esc(examName())} exam for you: set aside until it's over">Not relevant</button>${c && !c.complete ? '<span class="muted-note">Not every point is in your notes yet</span>' : ''}</div>`;
+  return `<div class="lo-acts"><button class="btn-accept" data-lo-tick="${ids}" data-on="1" title="Counts as known: the study plan skips it">I know this</button>${c ? `<button class="btn" data-lo-test="${ids}">Test me</button>` : ''}<button class="btn" data-lo-skip="${ids}" data-on="1" title="Not on the ${esc(examName())} exam for you: set aside until it's over">Not relevant</button>${c && !c.complete ? '<span class="muted-note">Not every point is in your notes yet</span>' : ''}${weakPill(unitWeak(u))}</div>${weakDetail(u)}`;
 }
 const unitMastery = u => { const m = mastery(unitCards(u), unitGaps(u), unitShort(u)), c = coverage(u); return m.k === 'solid' && c && !c.complete ? { k: 'learning', label: 'Learning' } : m; };
 
@@ -464,9 +481,9 @@ async function fixOld(key, keep) {
 /* One short row per objective: where it stands and the next gap. Opens its page. */
 function loRow(u, box = false) {
   const c = coverage(u), m = unitMastery(u), t = examTick(u), n = unitCards(u).length;
-  const st = t ? { k: 'solid', l: `Known · ${t.by === 'atticus' ? 'Atticus' : 'you'}` } : c ? (c.complete ? { k: 'solid', l: 'Ready to check' } : { k: c.done ? 'learning' : 'none', l: `${c.done} of ${c.all.length} points` }) : { k: m.k, l: m.label };
+  const st = t ? { k: 'solid', l: `Known · ${knownBy(t)}` } : c ? (c.complete ? { k: 'solid', l: 'Ready to check' } : { k: c.done ? 'learning' : 'none', l: `${c.done} of ${c.all.length} points` }) : { k: m.k, l: m.label };
   const gap = c ? (c.wrong ? `${c.wrong} open mistake${c.wrong === 1 ? '' : 's'}` : c.left[0] ? (c.left[0].s === 'missing' ? 'Missing: ' : 'Explain more: ') + (c.left[0].need || c.left[0].t) : '') : unitGaps(u)[0] ? 'Missing: ' + unitGaps(u)[0] : n ? '' : 'Nothing in your notes yet';
-  const news = t && c && c.left.length ? ` <span class="pill warn">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : '';
+  const news = (t && c && c.left.length ? ` <span class="pill warn">${c.left.length} new point${c.left.length === 1 ? '' : 's'}</span>` : '') + weakPill(unitWeak(u));
   return `<li class="lo lo-row ms-row-${st.k}"><a href="#/lo/${encodeURIComponent(u.key)}"><span class="lo-head"><span class="lo-text">${box ? tickBox(!!t) : ''}${esc(u.text)}${areaPills(u)}${news}</span><span class="ms ms-${st.k}">${esc(st.l)}</span></span>${gap && !t ? `<span class="lo-gaps">${esc(gap)}</span>` : ''}</a></li>`;
 }
 /* Videos on a gap, from official teaching channels (Atticus searches; no Claude). */
@@ -728,6 +745,8 @@ function examView() {
   if (!official().length) return `<div class="hub-empty"><h2>Exam view</h2><p>Your official objectives appear here once Atticus has read them from your PBL folders.</p></div>`;
   const tree = {};
   for (const u of us) { const t = unitTopic(u); ((tree[t.topic || 'Not sorted yet'] ||= {})[t.subtheme || ''] ||= []).push(u); }
+  // Topics with something shaky or weak in practice exams come first.
+  const hot = t => Object.values(tree[t]).flat().filter(u => { const w = unitWeak(u); return w && w.level !== 'missed'; }).length;
   const all = us.length, solid = us.filter(u => unitMastery(u).k === 'solid').length, none = us.filter(u => !unitCards(u).length).length;
   const autoN = Object.values(DB.lomap).reduce((t, m) => t + arr(m.cards).filter(c => c.by !== 'you' && N()[c.id]).length, 0);
   const photos = spotterItems().length;
@@ -745,7 +764,7 @@ function examView() {
       ${Object.keys(DB.histology).length ? '<a class="btn" href="#/histology">Histology lists</a>' : ''}
       ${Object.keys(DB.mini).length ? '<a class="btn" href="#/mini">Mini cases</a>' : ''}
       ${photos ? `<button class="btn" data-hub="spotters">Spotters (${photos})</button>` : ''}</div>${oldLinesBox()}
-    ${Object.keys(tree).sort((a, b) => a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b)).map(t => {
+    ${Object.keys(tree).sort((a, b) => hot(b) - hot(a) || (a === 'Not sorted yet' ? 1 : b === 'Not sorted yet' ? -1 : a.localeCompare(b))).map(t => {
       const subs = tree[t], n = Object.values(subs).flat();
       const ok = n.filter(u => unitMastery(u).k === 'solid').length;
       return `<section class="topic"><h3><a href="#/topic/${encodeURIComponent(t)}">${esc(t)}</a> <span class="muted-note">${ok}/${n.length} solid</span></h3>
