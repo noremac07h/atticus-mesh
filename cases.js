@@ -744,25 +744,38 @@ function anatomyView(arg, kind = 'anatomy') {
   const w = weeks.find(x => x.id === arg);
   const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
   if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.${kind === 'histology' ? '' : ' Practical tasks are optional and never count.'}</p></div></header>
-    <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
+    <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)).filter(i => !i.k), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
       return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
   const see = anaTicks(w, 'see'), fn = anaTicks(w, 'fn'), task = anaTicks(w, 'task');
   const by = { see: ((DB.anatick[w.id] || {}).seeBy) || {}, fn: ((DB.anatick[w.id] || {}).fnBy) || {} };
   const box = (k, id, on, label) => { const from = on && by[k] && by[k][id]; return `<label class="ana-tick"${from ? ` title="${esc((k === 'see' ? 'Ticked from spotter practice on ' : 'Ticked by Atticus from your recording: ') + from)}"` : ''}><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}${from ? ' <span class="muted-note">(auto)</span>' : ''}</label>`; };
   const li = (g, i) => { const c = anaCard(arr(g.heads).slice(-1)[0], i.t), ok = see[i.id] && fn[i.id];
-    return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}</li>`; };
+    return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}<button class="btn ana-both" data-ana-both data-week="${esc(w.id)}" data-item="${esc(i.id)}" aria-pressed="${!!ok}">Both</button></li>`; };
+  // A practical line: a note (what a preset shows) or a step (a direction) has no box; a task or question does, with its steps under it.
+  const taskLi = i => i.k === 'note' ? `<li class="ana-row ana-note">${esc(i.t)}</li>`
+    : i.k === 'step' ? `<li class="ana-row ana-step">${esc(i.t)}</li>`
+    : anaOnly && task[i.id] ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}"><span class="ana-name">${esc(i.t)}${arr(i.steps).length ? `<ol class="ana-steps">${arr(i.steps).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}</span>${box('task', i.id, task[i.id], 'Done')}</li>`;
+  // A station: one tick at its heading does every task under it (or clears them all when all are done).
+  const taskGrp = g => {
+    const ids = arr(g.items).filter(i => !i.k).map(i => i.id), all = ids.length && ids.every(id => task[id]), rows = arr(g.items).map(taskLi).join('');
+    if (!rows) return '';
+    return `<h4 class="ana-station"><span>${esc(arr(g.heads).slice(-1)[0] || 'Tasks')}</span>${ids.length ? `<label class="ana-tick"><input type="checkbox" data-ana-all data-week="${esc(w.id)}" data-items="${esc(ids.join(' '))}"${all ? ' checked' : ''}> All done</label>` : ''}</h4><ul class="ana-list">${rows}</ul>`;
+  };
   const grp = (g, rows) => rows ? `${arr(g.heads).map((h, n) => n < arr(g.heads).length - 1 ? `<h3>${esc(h)}</h3>` : `<h4>${esc(h)}</h4>`).join('')}<ul class="ana-list">${rows}</ul>` : '';
   const none = arr(w.lists).flatMap(g => arr(g.items).filter(i => !anaCard(arr(g.heads).slice(-1)[0], i.t))).length;
   return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2><p class="sub">${anaItems(w).length ? `${anaDone(w)} of ${anaItems(w).length} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.'}</p></div></header>
     ${anaItems(w).length ? `<div class="hub-filters"><label><input type="checkbox" data-ana-only${anaOnly ? ' checked' : ''}> Only what’s left</label></div>` : ''}
     ${arr(w.lists).map(g => grp(g, arr(g.items).map(i => li(g, i)).join(''))).join('')}
-    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(g => grp(g, arr(g.items).map(i => anaOnly && task[i.id] ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}"><span class="ana-name">${esc(i.t)}</span>${box('task', i.id, task[i.id], 'Done')}</li>`).join(''))).join('')}</details>` : ''}`;
+    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(taskGrp).join('')}</details>` : ''}`;
 }
-async function saveAna(week, kind, item, on) {
-  const before = DB.anatick[week], { id, ...rest } = before || {}, m = { ...(rest[kind] || {}) };
-  if (on) m[item] = new Date().toISOString(); else delete m[item];
-  const data = { ...rest, [kind]: m };
-  if (!on && rest[kind + 'By']) { const b = { ...rest[kind + 'By'] }; delete b[item]; data[kind + 'By'] = b; }
+async function saveAna(week, kinds, items, on) {
+  const before = DB.anatick[week], { id, ...rest } = before || {}, data = { ...rest };
+  for (const kind of [].concat(kinds)) {
+    const m = { ...(rest[kind] || {}) };
+    for (const item of [].concat(items)) if (on) m[item] ||= new Date().toISOString(); else delete m[item];
+    data[kind] = m;
+    if (!on && rest[kind + 'By']) { const b = { ...rest[kind + 'By'] }; for (const item of [].concat(items)) delete b[item]; data[kind + 'By'] = b; }
+  }
   DB.anatick[week] = { id: week, ...data }; schedule();
   try { await API.writeDoc('anatick', week, data); } catch (e) { if (before) DB.anatick[week] = before; else delete DB.anatick[week]; schedule(); }
 }
@@ -950,6 +963,7 @@ function onChange(e) {
   const t = e.target;
   if (t.id === 'case-pick') location.hash = '#/case/' + t.value;
   if (t.dataset.ana) return saveAna(t.dataset.week, t.dataset.ana, t.dataset.item, t.checked);
+  if ('anaAll' in t.dataset) return saveAna(t.dataset.week, 'task', t.dataset.items.split(' ').filter(Boolean), t.checked);
   if ('anaOnly' in t.dataset) { anaOnly = t.checked; lastHTML = ''; schedule(); }
   if (t.dataset.examOpt) { examOpts[t.dataset.examOpt] = t.checked; lastHTML = ''; schedule(); }
   if (t.dataset.planMove) return requestMove(t.dataset.planMove, t.value);
@@ -958,6 +972,8 @@ function onClick(e) {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
+  // Both: tick Identify and Function together, or clear both when both are ticked.
+  if ('anaBoth' in d) return saveAna(d.week, ['see', 'fn'], d.item, !(anaTicks({ id: d.week }, 'see')[d.item] && anaTicks({ id: d.week }, 'fn')[d.item]));
   if (d.planTick) return togglePlanTick(d.planTick);
   if (d.rate) { const [id, k] = d.rate.split('|'); return rateItem(id, k); }
   if (d.rgrade) { const k = d.rgrade.lastIndexOf('|'); return gradeReview(d.rgrade.slice(0, k), d.rgrade.slice(k + 1)); }

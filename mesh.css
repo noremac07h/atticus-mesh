@@ -919,6 +919,14 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .ana-row .ana-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ana-row.on .ana-name { opacity: .6; }
 .ana-tick { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: 32px; }
+.ana-both { min-height: 32px; padding: 4px 12px; }
+.ana-station { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.ana-station .ana-tick { font-weight: 400; font-size: 14px; }
+.ana-both[aria-pressed="true"] { opacity: .6; }
+.ana-row.ana-note { display: block; border-bottom: 0; padding: 12px 0 2px; font-weight: 600; }
+.ana-row.ana-step { display: block; border-bottom: 0; padding: 4px 0; color: var(--ink-2); font-size: 13.5px; }
+.ana-steps { margin: 4px 0 0; padding-left: 20px; color: var(--ink-2); font-size: 13.5px; }
+.ana-steps li { padding: 1px 0; }
 
 /* Drawn diagrams on objective pages */
 .dg { margin: 8px 0 4px; overflow-x: auto; } .dg svg { max-width: 100%; height: auto; min-width: 280px; }
