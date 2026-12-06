@@ -32,3 +32,26 @@ test('a group of LOs opens its own page, other work its list, and parts join', (
   assert.deepEqual([f.id, f.date, f.minutes, f.done, f.los], ['lo-p-1', '2026-12-05', 50, false, ['a', 'b', 'c']]);
   assert.equal(P.find(ds, 'nope'), null);
 });
+test('an anatomy list is done when every structure has both ticks; mini cases when every answer is right', () => {
+  const doc = { lists: [{ items: [{ id: 'a' }, { id: 'b' }] }], tasks: [{ items: [{ id: 't' }] }] };
+  assert.equal(P.listDone(doc, { see: { a: 1, b: 1 }, fn: { a: 1 } }), false);
+  assert.equal(P.listDone(doc, { see: { a: 1, b: 1 }, fn: { a: 1, b: 1 } }), true);   // practical tasks don't count
+  assert.equal(P.listDone({ lists: [] }, {}), false);
+  const mini = { cases: [{ questions: [{ id: 'q1' }, { id: 'q2' }] }] };
+  assert.equal(P.miniDone(mini, { a: { q1: { s: 'right' }, q2: { s: 'wrong' } } }), false);
+  assert.equal(P.miniDone(mini, { a: { q1: { s: 'right' }, q2: { s: 'right' } } }), true);
+});
+test('a move shows on its new day at once, every part not done, the latest move winning', () => {
+  const d = [{ date: '2026-12-07', budget: 300, items: [{ id: 'anat-9', minutes: 40 }, { id: 'anat-9+2', minutes: 20, done: true }, { id: 'los-3', minutes: 30 }] }, { date: '2026-12-08', items: [] }];
+  const m = P.moved(d, [{ id: 'anat-9', to: '2026-12-09' }, { id: 'anat-9', to: '2026-12-08' }, { id: 'los-3', to: '2026-12-01' }], '2026-12-07');
+  assert.deepEqual(m.map(x => [x.date, x.items.map(i => i.id)]), [['2026-12-07', ['anat-9+2', 'los-3']], ['2026-12-08', ['anat-9']]]);
+  assert.equal(m[1].items[0].pending, true);
+  assert.equal(m[0].budget, 300);
+  assert.equal(P.moved(d, [], '2026-12-07'), d);
+});
+test('a day is unrealistic past its time plus 15 minutes, and today past what is left of it', () => {
+  assert.equal(P.room(300, 300, null), null);
+  assert.equal(P.room(316, 300, null), 300);
+  assert.equal(P.room(200, 300, 120), 120);
+  assert.equal(P.room(200, null, null), null);
+});

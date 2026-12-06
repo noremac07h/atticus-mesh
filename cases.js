@@ -86,7 +86,13 @@ const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` 
 const shortDay = k => k ? new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
 const losKnown = los => arr(los).length > 0 && arr(los).every(id => mapOf(id).examKnown);
 // Hand-ticked work (past papers, past MCQs, the days between exams) is done when ticked here; Atticus reads the ticks.
-const planDone = i => !!i.done || (isReview(i) ? RECALL_ON && window.MeshRecall.reviewDone(i.id, RECALL) : losKnown(i.los) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]));
+const planDone = i => !!i.done || (isReview(i) ? RECALL_ON && window.MeshRecall.reviewDone(i.id, RECALL) : losKnown(i.los) || listDoneHere(window.MeshPlan.base(i.id)) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]));
+// An anatomy or histology list, or a week's mini cases, finished on this page: done at once (Atticus agrees when it next looks).
+function listDoneHere(b) {
+  const m = /^(anat|hist|mini)-(\d+)$/.exec(b || ''); if (!m) return false;
+  const kind = { anat: 'anatomy', hist: 'histology', mini: 'mini' }[m[1]], w = Object.values(DB[kind]).find(x => +x.week === +m[2]); if (!w) return false;
+  return kind === 'mini' ? window.MeshPlan.miniDone(w, DB.minians[w.id]) : window.MeshPlan.listDone(w, DB.anatick[w.id]);
+}
 /* Reviews: work ticked off comes back before its exam (recall.js). Rated when done; reviews graded when done. */
 const isReview = i => !!window.MeshRecall.parseReview(i && i.id);
 // Mocks, past MCQs, the review day and the days between exams aren't learned, so they aren't rated.
@@ -148,6 +154,8 @@ function ankiLine(e) {
   return `<span class="plan-anki">🗂 This evening Atticus unsuspends its LoHo Anki cards, new and seen before (up to ${ANKI_CAP} a night across shaky topics, while Anki is open).</span>`;
 }
 const ANKI_CAP = 40;
+// A day's study limit when Atticus hasn't said (its own cap, 8 hours).
+const DAY_CAP = 480;
 // Under a finished row: how well they know it, then when it comes back.
 function rateLine(i) {
   const id = window.MeshPlan.base(i.id); if (!rateable(id) || !RECALL_ON) return '';
@@ -170,10 +178,10 @@ function comingBack() {
   const row = ([id, e]) => `<li class="lo lo-row"><span class="lo-head"><span class="lo-text">${esc(e.title || id)}</span></span></li>${rateLine({ id })}`;
   return `<details class="plan-past"><summary>Coming back <span class="muted-note">${on.length} to review before the exams${off.length ? ` · ${off.length} not coming back` : ''}</span></summary><p class="muted-note">Anatomy, histology and mini cases come back up to the 15th, before the spotter; everything else up to the 14th. What you know well comes back less often, but always once near the end.</p><ul class="lo-list">${[...on, ...off].map(row).join('')}</ul></details>`;
 }
-// Moving a row to another day: Atticus puts it there within a minute (and keeps it there through rebuilds).
+// Moving a row to another day: it shows there at once; Atticus saves it within a minute (and keeps it there through rebuilds).
 const movable = i => !planDone(i) && !i.fixed && !isReview(i) && !!i.id && !/^(saq|after)-/.test(i.id);
-// A move Atticus hasn't made yet: shown in the row's note ("moving to Tue 8 Dec…").
-const moveWait = i => MOVES.find(m => m.id === window.MeshPlan.base(i.id));
+// Minutes left in today, up to 11 pm: more than that planned for today isn't realistic.
+const todayLeft = () => { const n = new Date(); return 23 * 60 - (n.getHours() * 60 + n.getMinutes()); };
 function requestMove(id, to) {
   if (!to) return;
   MOVES = [...MOVES, { id, to, at: new Date().toISOString() }]; lastHTML = ''; schedule();
@@ -238,7 +246,7 @@ const handOf = i => i.tick ? window.MeshPlan.base(i.id) : '';
 function planView(arg) {
   const days = arr(STUDY && STUDY.days); if (!days.length) return '<div class="hub-empty"><h2>Study plan</h2><p>Your plan appears here once Atticus has made it.</p></div>';
   if (arg) return planGroup(arg, days);
-  const today = dayKey(), left = days.filter(d => d.date >= today);
+  const today = dayKey(), left = window.MeshPlan.moved(days, MOVES, today).filter(d => d.date >= today);
   const seg = `<div class="seg hub-tabs" role="group" aria-label="View">${[['day', 'Day'], ['topic', 'Topic'], ['order', 'Learning order'], ['week', 'Week']].map(([k, l]) => `<button data-plan-view="${k}" aria-pressed="${planMode === k}">${l}</button>`).join('')}</div>`;
   if (planMode !== 'day') {
     const us = S.pick(units(official()), { ...examOpts, exam: 'december', area: 'both', skipped: false }, isSkipped).map(u => ({ key: u.key, text: u.text, week: Math.min(...u.members.map(o => Number(o.week) || 99)), area: u.members[0].area, ...unitTopic(u), ids: u.members.map(o => o.id), known: !!examTick(u) }));
@@ -249,13 +257,13 @@ function planView(arg) {
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
   const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
   if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
-  const note = (i, done) => { if (done) return i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done'; const w = moveWait(i), wk = isReview(i) ? null : losWeak(i.los); return hmin(Number(i.minutes) || 0) + (wk ? ' · ' + missedIn(wk) : '') + (w ? ` · moving to ${shortDay(w.to)}…` : i.moved ? ' · moved by you' : ''); };
+  const note = (i, done) => { if (done) return i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done'; const wk = isReview(i) ? null : losWeak(i.los); return hmin(Number(i.minutes) || 0) + (wk ? ' · ' + missedIn(wk) : '') + (i.pending || i.moved ? ' · moved by you' : ''); };
   const moveDays = left.map(d => d.date);
   const exams = Object.fromEntries(arr(STUDY.exams).map(x => [x.date, x.name]));
   for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
   shown.sort((a, b) => a.date < b.date ? -1 : 1);
   const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
-    return `<section class="topic"${moveDays.includes(d.date) ? ` data-day="${esc(d.date)}"` : ''}><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3>${d.over ? `<p class="plan-over">Over its time: ${esc(d.over)}. Move something or ask Atticus what to cut.</p>` : ''}<ul class="lo-list">${items.map(i => { const done = planDone(i); const drag = movable(i) && !moveWait(i) ? window.MeshPlan.base(i.id) : ''; return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i), drag) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : ''); }).join('')}</ul></section>`; };
+    return `<section class="topic"${moveDays.includes(d.date) ? ` data-day="${esc(d.date)}"` : ''}><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3>${(r => r == null ? '' : `<p class="plan-over">Probably unrealistic: ${hmin(t)} planned, ${hmin(r)} ${d.date === today && r < (d.budget != null ? d.budget : DAY_CAP) ? 'left today' : 'available'}. Move a few things to another day.</p>`)(window.MeshPlan.room(t, d.budget != null ? d.budget : DAY_CAP, d.date === today ? todayLeft() : null))}<ul class="lo-list">${items.map(i => { const done = planDone(i); const drag = movable(i) ? window.MeshPlan.base(i.id) : ''; return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i), drag) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : ''); }).join('')}</ul></section>`; };
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
   const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true)) + (isReview(i) ? '' : rateLine(i))).join('')}</ul></section>`).join('')}</details>` : '';

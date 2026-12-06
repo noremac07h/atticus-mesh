@@ -59,6 +59,33 @@
   }
   /* Where a plan row opens: a group of LOs opens a page of only those LOs; other work its own list. */
   const link = i => (i.los || []).length ? '#/plan/' + encodeURIComponent(base(i.id)) : /^#\/[a-z/0-9]+$/.test(i.link || '') ? i.link : '';
-  root.MeshPlan = { views, place, CHAINS, base, find, link };
+  /* Finished, from the page's own data (no Atticus, no Claude): an anatomy or histology list once every structure has
+     both Identify and Function ticked; mini cases once every question is right. */
+  function listDone(doc, ticks) {
+    const ids = ((doc && doc.lists) || []).flatMap(g => (g.items || []).map(i => i.id)).filter(Boolean);
+    const see = (ticks && ticks.see) || {}, fn = (ticks && ticks.fn) || {};
+    return ids.length > 0 && ids.every(id => see[id] && fn[id]);
+  }
+  function miniDone(doc, ans) {
+    const qs = ((doc && doc.cases) || []).flatMap(c => (c.questions || []).map(q => q.id)).filter(Boolean), a = (ans && ans.a) || {};
+    return qs.length > 0 && qs.every(id => a[id] && a[id].s === 'right');
+  }
+  /* Moves made on the page, shown at once: every part not done goes to its new day, as Atticus does when it gets them
+     (within a minute while it runs). A later move of the same work wins. Moved rows get pending: true. */
+  function moved(days, moves, today) {
+    const to = new Map((moves || []).filter(m => m && m.id && m.to && m.to >= today).map(m => [m.id, m.to]));
+    if (!to.size) return days;
+    const out = days.map(d => ({ ...d, items: [] })), go = [];
+    days.forEach((d, n) => { for (const i of d.items || []) { const t = to.get(base(i.id)); if (t && !i.done && t !== d.date) go.push([t, { ...i, pending: true }]); else out[n].items.push(i); } });
+    for (const [t, i] of go) { let d = out.find(x => x.date === t); if (!d) { d = { date: t, items: [] }; out.push(d); } d.items.push(i); }
+    return out.sort((a, b) => a.date < b.date ? -1 : 1);
+  }
+  /* A day with more left than it has time for (15 minutes over is fine, as in the planner): the time it has, else null.
+     budget: its study time; today: also the minutes left before the day ends. */
+  function room(left, budget, todayLeft) {
+    const r = Math.min(budget == null ? Infinity : budget, todayLeft == null ? Infinity : Math.max(0, todayLeft));
+    return r !== Infinity && left > r + 15 ? r : null;
+  }
+  root.MeshPlan = { views, place, CHAINS, base, find, link, listDone, miniDone, moved, room };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MeshPlan;
 })(typeof window !== 'undefined' ? window : globalThis);
