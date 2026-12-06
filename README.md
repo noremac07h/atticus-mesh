@@ -34,7 +34,7 @@ connections that cross between them.
 
 The **study plan** (`#/plan`) is Atticus's day-by-day plan: a tick box per row, work finished ahead of its day shown done on today, and earlier days' finished work under "Done on earlier days". A group of LOs opens `#/plan/<id>` with only those LOs. Pages opened from the plan show "Exam view › Study plan › <item>" to get back. A finished row asks how well you know it (`recall.js`, saved in `mesh/atticus/recall`); it comes back as a review row (graded Again/Hard/Good/Easy) on days FSRS picks, never after the 15th for anatomy or the 14th for everything else; "Coming back" lists them. Anatomy and histology rows can be rated structure by structure; a list's structures due the same day share one review row.
 
-Organizing a transcript runs in the background: the modal closes and a card in the corner shows progress, then opens the review when it's ready.
+Organizing a transcript is Atticus's job: "Organize it" saves it as `mesh/inbox/<id>` (`kind: transcript`) and Atticus cuts it where the topic changes, organizes each part against the notes the last one added, fact-checks what was said, sends lines that didn't land on a card through once more, and saves as it goes; a card in the corner shows progress, the tally and any lines still not on a card, with Undo. "Let me review it before it's saved" keeps the in-page review (long ones in parts, reviewed one by one).
 
 The **exam view** (`#/exam`) lists the official objectives by topic and subtheme
 across every week, with the weeks each came up and what it builds on;

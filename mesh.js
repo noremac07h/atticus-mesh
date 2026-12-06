@@ -2206,8 +2206,17 @@ document.addEventListener('keydown', e => {
   if (e.key === '=' || e.key === '+') $('#z-in').click();
   if (e.key === '-') $('#z-out').click();
 });
-const MAX_CHARS = 60000;
-const NOTE = 'Claude runs through Atticus on your Mac, on your Claude Pro plan. It works in the corner while you keep studying; long sessions take a minute or two.';
+const MAX_CHARS = 400000;
+// Past this a transcript is cut where the topic turns and done a part at a time (MeshOrganizer.splitTranscript):
+// each part is reviewed, then the next is organized against the notes the last one added.
+const SPLIT_AT = 20000;
+let txRun = null;   // { parts, part, inbox } while a long transcript goes through
+const txText = r => r.parts.length > 1 ? `[Part ${r.part + 1} of ${r.parts.length} of one long study session; the earlier parts are already in the notes.]\n\n${r.parts[r.part]}` : r.parts[r.part];
+function txStart(r) {
+  draft = r.parts.slice(r.part).join('\n\n'); saveDraft();   // what's left stays in Add if anything stops
+  inboxRun = r.inbox || inboxRun; stepProcessing(txText(r));
+}
+const NOTE = 'Atticus organizes it on your Mac (Claude Pro): any length, cut where the topic changes, every line checked onto a card and fact-checked. You can close this page; it carries on.';
 function stepInput() {
   const canAI = !!sample && mode === 'mine';
   box.innerHTML = `<h2 id="m-title">Add a study transcript</h2>
@@ -2218,10 +2227,12 @@ function stepInput() {
     ${!canAI ? `<div class="m-err">${mode !== 'mine' ? 'Adding transcripts needs your saved mesh, which isn’t available in this view.' : 'Claude isn’t available in this view, so transcripts can’t be organized right now. Claude runs through Atticus: check Atticus is open on your Mac.'}</div>` : ''}
     ${lastErr ? `<div class="m-err">${esc(lastErr)}</div>` : ''}
     ${bg ? `<p class="muted-note">Claude is still on your last one (in the corner). Paste this now and organize it once that one is reviewed.</p>` : ''}
+    ${canAI ? `<label class="tx-review"><input type="checkbox" id="tx-review"${localStorage.getItem('meshReviewFirst') === '1' ? ' checked' : ''}> Let me review it before it's saved</label>` : ''}
     <div class="m-foot"><span class="note" id="tx-note">${NOTE}</span>
       <button class="btn" data-m="cancel">Cancel</button><button class="btn-accept" data-m="go" ${canAI && !bg ? '' : 'disabled'}>Organize it</button></div>`;
   const tx = $('#tx'); tx.focus();
-  const note = () => { const n = tx.value.length; $('#tx-note').textContent = n > MAX_CHARS ? `This is ${n.toLocaleString()} characters. Split it into parts under ${MAX_CHARS.toLocaleString()} and add them one at a time.` : NOTE; };
+  const note = () => { const n = tx.value.length; $('#tx-note').textContent = n > MAX_CHARS ? `This is ${n.toLocaleString()} characters. Split it into parts under ${MAX_CHARS.toLocaleString()} and add them one at a time.`
+    : n > SPLIT_AT ? `Long one (${n.toLocaleString()} characters): it goes in ${MeshOrganizer.splitTranscript(tx.value).length} parts, cut where the topic changes, one after another.` : NOTE; };
   tx.addEventListener('input', () => { draft = tx.value; saveDraft(); note(); });
   const sf = $('#sl-file'); if (sf) sf.addEventListener('change', () => { if (sf.files && sf.files[0]) slidesOpen(sf.files[0]); });
   note();
@@ -2259,19 +2270,7 @@ ${secs || '(none yet: use "new")'}`;
 const palaceJsonPart = t => palaceAsked(t) ? `,
  "palace": {"topic": "", "section": "", "newSection": null, "scenes": [{"concept": "", "locus": "", "pathology": "", "features": "", "treatment": "", "story": "", "fix": "", "decode": "", "parent": null, "concept_ref": ""}]}` : '';
 // Second, small pass on the most careful model: check only the student's own statements.
-function buildCheckPrompt(entries) {
-  return `A medical student dictated these statements while studying, and study points were written from them. Check them for clear factual errors.
-
-${entries.map(e => `${e.ref} | ${e.label}\nSAID: "${e.said}"\nPOINTS: ${e.points.map((p, i) => `(${i + 1}) ${p}`).join(' ')}`).join('\n\n')}
-
-Rules:
-- Flag only clear factual errors, not omissions, simplifications or style.
-- "wrong": the incorrect phrase copied exactly, character for character, from SAID.
-- "fixed": the corrected version of that phrase. "why": a short explanation, like a tutor.
-- "point": the exact POINT text that carries the same error, copied exactly, or "" if none. "pointFixed": that point corrected.
-- "sources": 1 or 2 references to look it up, each {"label": "StatPearls: Macrolides", "query": "macrolides statpearls"}. Give a search query, never a URL.
-Reply with only this JSON (an empty list if nothing is wrong): {"flags": [{"ref": "r1", "title": "3 to 5 words", "wrong": "", "fixed": "", "why": "", "point": "", "pointFixed": "", "sources": [{"label": "", "query": ""}]}]}`;
-}
+const buildCheckPrompt = entries => MeshOrganizer.buildCheckPrompt(entries);
 const ERRCOPY = {
   atticus_off: 'Atticus isn’t running on your Mac (or the Mac is asleep). Claude features run through Atticus: open it, then try again. Your work is still here.',
   too_slow: 'Claude took too long. Your work is still here; try again, or split it into smaller parts.',
@@ -2507,13 +2506,15 @@ async function slidesDraft(run = null) {
 /* Organizing runs in the background: the modal closes, a small card in the corner shows how it's going,
    and the rest of the mesh stays usable. When it's ready the card opens the review. One run at a time. */
 let bg = null, reviewFromBg = null;
-const bgBox = document.createElement('aside'); bgBox.className = 'bg-run'; bgBox.hidden = true; bgBox.setAttribute('aria-live', 'polite'); document.body.appendChild(bgBox);
+const bgStack = document.createElement('div'); bgStack.className = 'bg-stack'; document.body.appendChild(bgStack);
+const jobBox = document.createElement('aside'); jobBox.className = 'bg-run'; jobBox.hidden = true; jobBox.setAttribute('aria-live', 'polite'); bgStack.appendChild(jobBox);
+const bgBox = document.createElement('aside'); bgBox.className = 'bg-run'; bgBox.hidden = true; bgBox.setAttribute('aria-live', 'polite'); bgStack.appendChild(bgBox);
 // A name for the run until Claude names it: the transcript's first words.
 const firstWords = t => { const w = String(t).replace(/\s+/g, ' ').trim().split(' ').slice(0, 7).join(' '); return w.length > 48 ? w.slice(0, 48) + '…' : w; };
 function renderBg() {
   if (!bg) { bgBox.hidden = true; bgBox.innerHTML = ''; return; }
   bgBox.hidden = false;
-  const head = bg.slide ? `${esc(bg.head || 'Drafting cards')}: ${esc(bg.title)}` : bg.reorg ? `Reorganizing ${esc(bg.reorg.label)}` : `Organizing: ${esc(bg.title)}`;
+  const head = bg.slide ? `${esc(bg.head || 'Drafting cards')}: ${esc(bg.title)}` : bg.reorg ? `Reorganizing ${esc(bg.reorg.label)}` : `Organizing: ${esc(bg.title)}${esc(bg.partLabel || '')}`;
   if (bg.state === 'running') bgBox.innerHTML = `<p class="bg-h"><span class="bg-spin" aria-hidden="true"></span>${head}</p>
     <ul class="steps bg-steps">${bg.steps.map((st, j) => `<li class="${j < bg.at ? 'done' : j === bg.at ? 'active' : ''}"><span class="s-ico">${j < bg.at ? '✓' : ''}</span>${esc(st)}</li>`).join('')}</ul>
     <p class="muted-note">${esc(bg.note)}</p><div class="bg-foot"><button class="btn" data-bg="stop">Stop</button></div>`;
@@ -2525,7 +2526,7 @@ bgBox.addEventListener('click', e => {
   const b = e.target.closest('[data-bg]'); if (!b || !bg) return;
   const a = b.dataset.bg;
   if (a === 'stop') { if (bg.ctl) bg.ctl.abort(); return; }
-  if (a === 'drop') { if (bg.state === 'ready' && !confirm(bg.slide ? 'Discard the cards drafted from these slides?' : 'Discard what Claude organized? Your transcript stays in Add.')) return; if (bg.slide) { if (bg.proposal && bg.proposal.slides) dropSlideUploads(bg.proposal.slides.uploaded); slideRun = null; } bg = null; renderBg(); return; }
+  if (a === 'drop') { if (bg.state === 'ready' && !confirm(bg.slide ? 'Discard the cards drafted from these slides?' : 'Discard what Claude organized? Your transcript stays in Add.')) return; if (bg.slide) { if (bg.proposal && bg.proposal.slides) dropSlideUploads(bg.proposal.slides.uploaded); slideRun = null; } if (bg.tx) txRun = null; bg = null; renderBg(); return; }
   if (a === 'open') { bg = null; renderBg(); openModal(); return; }
   if (a === 'review') {
     if (!modal.hidden && !confirm('Close what’s open and review this?')) return;
@@ -2545,7 +2546,8 @@ async function stepProcessing(transcript, reorg = null) {
   let alias = null; if (reorg) for (const k in back) if (back[k] === reorg.id) alias = k;
   const steps = reorg ? [`Reading everything inside ${reorg.label}`, 'Choosing the new groups', 'Placing every concept', 'Checking nothing was left out']
     : [`Found the ${mp.sent} of your ${ORDER.length} concepts this touches`, 'Organizing what you said', 'Writing it into sections', 'Fact-checking your statements'];
-  const run = bg = { title: firstWords(transcript), reorg, inbox: inboxRun, transcript, steps, at: 0, note: 'Waiting for Claude (through Atticus on your Mac)…', state: 'running', ctl: new AbortController() };
+  const tr = !reorg && txRun && txRun.parts.length > 1 ? txRun : null, partLabel = tr ? ` (part ${tr.part + 1} of ${tr.parts.length})` : '';
+  const run = bg = { started: Date.now(), title: firstWords(transcript.replace(/^\[Part [^\]]*\]\s*/, '')), partLabel, tx: tr, reorg, inbox: inboxRun, transcript, steps, at: 0, note: 'Waiting for Claude (through Atticus on your Mac)…', state: 'running', ctl: new AbortController() };
   // The modal goes; the mesh stays usable while Claude works.
   modal.hidden = true; inboxRun = null; reorgCtx = null; if (lastFocus && lastFocus.focus) lastFocus.focus();
   const step = (i, note) => { if (bg !== run) return; if (i > run.at) run.at = i; if (note) run.note = note; renderBg(); };
@@ -2568,18 +2570,32 @@ async function stepProcessing(transcript, reorg = null) {
     }
     if (bg !== run) return;
     if (reorg && !prop.items.some(p => p.kind === 'move')) throw { code: 'no_moves' };
+    if (!prop.items.length && tr) {   // a part with nothing to add (chat, a tangent): straight on to the next
+      bg = null; renderBg();
+      if (tr.part < tr.parts.length - 1) { tr.part++; txStart(tr); } else { txRun = null; draft = ''; saveDraft(); toast('Last part had nothing new to add. All parts done.'); }
+      return;
+    }
     if (!prop.items.length) throw { code: 'nothing_found' };
+    if (tr) { prop.title = (prop.title || 'Study session') + partLabel; prop.txRun = tr; }
     run.proposal = prop; run.state = 'ready'; run.ctl = null; renderBg();
   } catch (e) {
     if (bg !== run) return;
-    if (e && e.code === 'cancelled') { bg = null; renderBg(); toast(reorg ? 'Stopped.' : 'Stopped. Your transcript is still in Add.'); return; }
+    if (e && e.code === 'cancelled') { bg = null; txRun = null; renderBg(); toast(reorg ? 'Stopped.' : 'Stopped. Your transcript is still in Add.'); return; }
+    // Too much for one pass: cut this part in two where the topic turns and carry on, no matter how long it takes.
+    const big = !reorg && txRun && txRun.parts[txRun.part], slow = e && (['too_slow', 'prompt_too_large', 'empty_completion', 'invalid_json'].includes(e.code)
+      || (e.code === 'unavailable' && Date.now() - run.started > 60000));   // Atticus's own time limit or a cut-off answer
+    if (slow && big && big.length > 6000) {
+      const n = big.length, halves = MeshOrganizer.splitTranscript(big, { target: n / 2, min: Math.floor(n * 0.3), max: Math.ceil(n * 0.7) });
+      if (halves.length > 1) { txRun.parts.splice(txRun.part, 1, ...halves); bg = null; renderBg(); txStart(txRun); return; }
+    }
     let msg = e && e.code === 'no_moves' ? 'Claude didn’t come back with any moves. Try describing the grouping more specifically.'
       : e && e.code === 'nothing_found' ? 'Claude didn’t find any medical concepts in that transcript. Check that the whole transcript was pasted.'
       : ERRCOPY[e && e.code] || 'Something went wrong talking to Claude. Your transcript is still here; try again.';
     if (!reorg && e && e.code === 'atticus_off' && !run.inbox && mode === 'mine' && transcript.trim()) {
       try { await saveForLater(transcript); draft = ''; saveDraft(); msg = 'Atticus isn’t running, so this was saved under “Waiting to add”. Open it from there on any device once Atticus is on.'; } catch (_) {}
     }
-    lastErr = msg; run.error = msg; run.state = 'error'; run.ctl = null; renderBg();
+    if (tr && tr.part > 0) msg += ` Parts 1 to ${tr.part} are saved; what's left is in Add.`;
+    lastErr = msg; run.error = msg; run.state = 'error'; run.ctl = null; txRun = null; renderBg();
   }
 }
 async function factCheck(prop, c) {
@@ -3179,7 +3195,59 @@ function publishAgenda() {
 }
 // Waiting to add: explanations Atticus heard, and transcripts saved while Atticus was off.
 // Each is added through the usual Add-transcript review; nothing is saved until approved.
-let INBOX = [], inboxRun = null;
+let INBOX = [], inboxRun = null, JOBS = [];
+/* ---------- Transcripts Atticus organizes by itself ----------
+   mesh/inbox/<id> { kind: 'transcript', text, title, at, status: queued|working|done|failed, parts: [{text, leftover}],
+   part, sessions: [ids], stats: {lines, replaced, left, newConcepts, updated, flags, objectives}, unplaced: [lines], error }.
+   Atticus (MeshTranscripts) cuts it where the topic turns, organizes each part against the notes the last one added,
+   fact-checks what was said, sends lines that didn't land back through once, and saves as it goes, so nothing is lost
+   if the page closes or the Mac sleeps. The 'queue' request only wakes it up. */
+async function queueTranscript(t) {
+  const id = 't' + uid();
+  try {
+    await meshRef.collection('inbox').doc(id).set({ kind: 'transcript', text: t, source: 'page', title: firstWords(t), at: new Date().toISOString(), status: 'queued' });
+  } catch (e) { lastErr = 'Couldn’t save it to hand to Atticus. Your transcript is still here; try again.'; stepInput(); return; }
+  draft = ''; saveDraft(); modal.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus();
+  toast('Atticus is organizing it. You can keep studying or close the page.');
+  if (sample) sample.json('{}', { op: 'queue' }).catch(() => {});
+}
+function renderJobs() {
+  const shown = JOBS.filter(j => !j.hiddenHere);
+  if (!shown.length) { jobBox.hidden = true; jobBox.innerHTML = ''; return; }
+  jobBox.hidden = false;
+  const n = x => Number(x) || 0, plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  jobBox.innerHTML = shown.map(j => {
+    const st = j.stats || {}, parts = arr(j.parts), real = parts.filter(p => !p.leftover).length || 1;
+    const sofar = [st.newConcepts != null ? plural(n(st.newConcepts), 'new card') : '', st.updated != null ? plural(n(st.updated), 'update') : '', n(st.flags) ? plural(n(st.flags), 'possible mistake') : ''].filter(Boolean).join(' · ');
+    const title = esc(j.title || 'Transcript');
+    if (j.status === 'done') {
+      const left = arr(j.unplaced);
+      return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h">✓ Added: ${title}</p>
+        <p class="muted-note">${plural(real, 'part')} · ${sofar || 'nothing new'}${n(st.objectives) ? ` · ${plural(n(st.objectives), 'objective link')}` : ''}</p>
+        <p class="muted-note">${n(st.lines)} lines read · ${n(st.replaced) ? `${n(st.replaced)} missed at first, sent through again · ` : ''}${left.length ? `<b>${left.length} still not on a card</b>` : 'every line is on a card'}. Objective links and anatomy ticks follow in a few minutes.</p>
+        ${left.length ? `<details><summary>Lines not on a card</summary><ul class="job-left">${left.map(l => `<li>${esc(l)}</li>`).join('')}</ul></details>` : ''}
+        <div class="bg-foot"><button class="btn" data-job-undo="${esc(j.id)}">Undo</button><button class="btn-accept" data-job-drop="${esc(j.id)}">OK</button></div></div>`;
+    }
+    if (j.status === 'failed') return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h">Organizing: ${title}</p><p class="muted-note">${esc(j.error || 'It stopped.')}${parts.length && n(j.part) ? ` Parts done so far are saved.` : ''}</p>
+        <div class="bg-foot"><button class="btn" data-job-drop="${esc(j.id)}">Dismiss</button><button class="btn-accept" data-job-retry="${esc(j.id)}">Carry on</button></div></div>`;
+    const waiting = j.status !== 'working' && Date.now() - new Date(j.at || 0) > 60e3;
+    const where = parts.length > 1 ? ` · part ${Math.min(n(j.part) + 1, parts.length)} of ${parts.length}${parts[n(j.part)] && parts[n(j.part)].leftover ? ' (missed lines)' : ''}` : '';
+    return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h"><span class="bg-spin" aria-hidden="true"></span>Organizing: ${title}${where}</p>
+      <p class="muted-note">${waiting ? 'Waiting for Atticus on your Mac: it starts as soon as Atticus is on.' : sofar ? `So far: ${sofar}.` : 'Reading it and matching it to your cards…'} You can close this page; it carries on.</p></div>`;
+  }).join('');
+}
+setInterval(() => { if (JOBS.some(j => j.status === 'queued')) renderJobs(); }, 30000);
+jobBox.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, ref = id => meshRef.collection('inbox').doc(id);
+  if (d.jobDrop) { const j = JOBS.find(x => x.id === d.jobDrop); if (j && j.status !== 'done' && !confirm('Stop and remove this? Parts already added stay in your notes.')) return; ref(d.jobDrop).delete().catch(() => {}); }
+  if (d.jobRetry) { ref(d.jobRetry).update({ status: 'queued', error: null, at: new Date().toISOString() }).catch(() => {}); if (sample) sample.json('{}', { op: 'queue' }).catch(() => {}); }
+  if (d.jobUndo) {
+    const j = JOBS.find(x => x.id === d.jobUndo); if (!j || !confirm(`Undo everything this transcript added (${arr(j.sessions).length} saved part${arr(j.sessions).length === 1 ? '' : 's'})?`)) return;
+    for (const sid of arr(j.sessions).slice().reverse()) if (SESSIONS[sid]) await undoSession(sid);
+    ref(j.id).delete().catch(() => {});
+  }
+});
 const inboxGaps = () => { const x = inboxRun && INBOX.find(i => i.id === inboxRun); return x ? arr(x.gaps).map(g => str(g, 160)).filter(Boolean).slice(0, 8) : []; };
 let PLAN = null;
 // What you did here (recalls, quizzes, dropped study items), for Atticus: credit on the exam plan,
@@ -3194,8 +3262,10 @@ function watchInbox() {
   meshRef.collection('inbox').onSnapshot(s => {
     // Atticus adds its own teach-backs automatically: those only show here if that failed or hasn't happened within 30 minutes.
     const autoPending = x => x.auto && x.status !== 'failed' && x.status !== 'manual' && Date.now() - new Date(x.at || 0) < 30 * 60e3;
-    INBOX = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.text && !autoPending(x)).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
-    renderInbox(); renderToday();
+    const all = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    JOBS = all.filter(x => x.kind === 'transcript').sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    INBOX = all.filter(x => x.kind !== 'transcript' && x.text && !autoPending(x)).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    renderInbox(); renderToday(); renderJobs();
   }, () => {});
 }
 const inboxTitle = x => x.title || (x.source === 'atticus' ? 'Explained to Atticus' : 'Saved transcript');
@@ -3573,7 +3643,8 @@ function stepReview() {
 }
 async function applyProposal(btn) {
   btn.disabled = true; btn.textContent = 'Saving…';
-  const slidesMeta = proposal.slides || null;
+  const slidesMeta = proposal.slides || null, txMeta = proposal.txRun || null;
+  const more = !!(txMeta && txMeta === txRun && txRun.part < txRun.parts.length - 1);
   const checked = new Set([...box.querySelectorAll('input[data-i]:checked')].map(i => +i.dataset.i));
   const sid = 's' + uid(), now = Date.now();
   const on = proposal.items.filter((p, i) => checked.has(i));
@@ -3663,7 +3734,7 @@ async function applyProposal(btn) {
       palNote = ` · ${made.scenes.length} palace scene${made.scenes.length === 1 ? '' : 's'} added`;
     } catch (e) { palNote = ' · the palace scenes couldn’t be saved'; }
   }
-  if (!reorgCtx) { draft = ''; saveDraft(); if (inboxRun) { meshRef.collection('inbox').doc(inboxRun).delete().catch(() => {}); inboxRun = null; } } reorgCtx = null;
+  if (!reorgCtx) { draft = more ? txRun.parts.slice(txRun.part + 1).join('\n\n') : ''; saveDraft(); if (inboxRun && !more) { meshRef.collection('inbox').doc(inboxRun).delete().catch(() => {}); } inboxRun = null; } reorgCtx = null;
   const movedIds = Object.keys(moved).filter(id => !retiring.has(id));
   const target = firstFlagNode || (movedIds.length ? parentNow[movedIds[0]] || movedIds[0] : null) || created.concepts[0] || Object.keys(updated)[0];
   newIds.clear(); created.concepts.forEach(id => newIds.add(id)); Object.keys(updated).forEach(id => newIds.add(id)); movedIds.forEach(id => newIds.add(id));
@@ -3679,12 +3750,16 @@ async function applyProposal(btn) {
   // A long lecture is done in parts: the next part starts once this one's cards have arrived.
   if (slidesMeta && slideRun && slideRun.part < slideRun.parts.length - 1) { const run = slideRun; setTimeout(() => { if (slideRun !== run) return; run.part++; slidesDraft(); }, 1500); }
   else if (slidesMeta) slideRun = null;
+  // A long transcript: the next part is organized once this part's cards have arrived, so it builds on them.
+  if (more) { const run = txRun; setTimeout(() => { if (txRun !== run || bg) return; run.part++; txStart(run); }, 2500); }
+  else if (txMeta && txMeta === txRun) txRun = null;
   // Once the new data has arrived, re-tidy everything this transcript touched: updated concepts, concepts that got
   // new connections, and bigger new concepts, so every card keeps the same outline (subsections, sub-bullets, connections folded in).
   setTimeout(async () => {
     const linkEnds = created.links.flatMap(lid => { const l = LINKS.find(x => x.id === lid); return l ? [l.s, l.t] : []; });
     const big = created.concepts.filter(id => N[id] && pointCount(id) >= 4);
-    const grew = [...new Set([...Object.keys(updated), ...linkEnds, ...big])].filter(id => N[id] && !N[id].virtual && !N[id].facet && (pointCount(id) || LINKS.some(l => l.s === id || l.t === id)));
+    const grewBy = id => (updated[id] ? arr(updated[id].facts).length : 0) + (updated[id] && updated[id].prevSections ? pointCount(id) - arr(updated[id].prevSections).reduce((t, sc) => t + arr(sc.points).length + arr(sc.sub).reduce((u, x) => u + arr(x.points).length, 0), 0) : 0);
+    const grew = [...new Set([...Object.keys(updated).filter(id => grewBy(id) >= 3), ...linkEnds, ...big])].filter(id => N[id] && !N[id].virtual && !N[id].facet && (pointCount(id) || LINKS.some(l => l.s === id || l.t === id)));
     if (!grew.length || !sample || slidesMeta) return;
     // Remember the current notes of concepts that only got new connections, so "Undo this session" can restore them too.
     const extra = {}; grew.forEach(id => { if (!updated[id] && !created.concepts.includes(id)) { const rc = rawConcept(id) || {}; extra[id] = { facts: [], prevSections: arr(rc.sections) }; } });
@@ -3733,7 +3808,11 @@ box.addEventListener('click', e => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   const m = b.dataset.m;
   if (m === 'cancel') closeModal();
-  if (m === 'go') { const t = $('#tx').value.trim(); if (!t) { $('#tx').focus(); return; } if (t.length > MAX_CHARS) return; draft = t; saveDraft(); stepProcessing(t); }
+  if (m === 'go') { const t = $('#tx').value.trim(); if (!t) { $('#tx').focus(); return; } if (t.length > MAX_CHARS) return;
+    const rv = $('#tx-review'); if (rv) localStorage.setItem('meshReviewFirst', rv.checked ? '1' : '0');
+    if (rv && !rv.checked && !inboxRun) { queueTranscript(t); return; }
+    if (bg) { stepProcessing(t); return; }
+    txRun = { parts: t.length > SPLIT_AT ? MeshOrganizer.splitTranscript(t) : [t], part: 0, inbox: inboxRun }; txStart(txRun); }
   if (m === 'stop' && ctl) ctl.abort();
   if (m === 'back') { reviewFromBg = null; if (proposal && proposal.slides) { dropSlideUploads(proposal.slides.uploaded); slideRun = null; } reorgCtx ? stepReorg() : stepInput(); }
   if (m === 'sl-go') slidesRead();

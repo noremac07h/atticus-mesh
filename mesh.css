@@ -965,7 +965,9 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .lo-row > span { display: block; padding: 10px 14px; }
 
 /* Organizing in the background: a small card in the corner while the mesh stays usable. */
-.bg-run { position: fixed; right: 18px; bottom: 18px; z-index: 45; width: 300px; max-width: calc(100vw - 36px); box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; font-size: 13px; color: var(--ink); }
+.bg-stack { position: fixed; right: 18px; bottom: 18px; z-index: 45; width: 300px; max-width: calc(100vw - 36px); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.bg-stack > * { pointer-events: auto; }
+.bg-run { position: static; width: auto; max-width: none; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; font-size: 13px; color: var(--ink); }
 .bg-run[hidden] { display: none; }
 .bg-h { margin: 0 0 6px; font-weight: 600; display: flex; align-items: center; gap: 8px; line-height: 1.35; overflow-wrap: anywhere; }
 .bg-steps { margin: 4px 0 6px; font-size: 12.5px; }
@@ -973,8 +975,11 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .bg-spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--ink-2); border-radius: 50%; animation: bg-spin 0.9s linear infinite; }
 @keyframes bg-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .bg-spin { animation: none; } }
-@media (max-width: 700px) { .bg-run { left: 8px; right: 8px; width: auto; max-width: none; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
-@media print { .bg-run { display: none; } }
+@media (max-width: 700px) { .bg-stack { left: 8px; right: 8px; width: auto; max-width: none; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
+.job + .job { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.job-left { margin: 4px 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+.tx-review { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; font-size: 13.5px; }
+@media print { .bg-stack { display: none; } }
 /* Test me and practice SAQs: the correction for something said wrong, and a correction they gave. */
 .tm-fix { color: var(--ok); font-size: 13px; }
 .tm-left { padding-left: 1.2em; margin: .25rem 0 .5rem; } .tm-left li { margin: .3rem 0; }

@@ -95,3 +95,47 @@ test('disciplineOf falls back to the kind', () => {
   assert.equal(O.disciplineOf({ kind: 'drug', discipline: 'Microbiology' }), 'Microbiology');
   assert.equal(O.disciplineOf({ kind: 'concept' }), 'Other');
 });
+
+test('a long transcript is cut where the topic turns, nothing lost', () => {
+  const topic = (words, n) => Array.from({ length: n }, (_, i) => `The ${words[i % words.length]} relates to the ${words[(i * 3 + 1) % words.length]} and ${words[(i * 7 + 2) % words.length]}.`).join(' ');
+  const larynx = topic(['thyroid cartilage', 'cricoid', 'arytenoid', 'epiglottis', 'vocal fold', 'glottis', 'recurrent laryngeal'], 260);
+  const pharynx = topic(['nasopharynx', 'oropharynx', 'constrictor', 'tonsil', 'pharyngotympanic', 'adenoid', 'glossopharyngeal'], 260);
+  const trachea = topic(['carina', 'bronchus', 'tracheal ring', 'bronchiole', 'hilum', 'pleura', 'segmental'], 260);
+  const t = [larynx, pharynx, trachea].join(' ');
+  const parts = O.splitTranscript(t);
+  assert.equal(parts.length, 3);
+  assert.ok(parts.every(p => p.length <= 20000 && p.length >= 8000));
+  assert.ok(parts[0].includes('epiglottis') && !parts[0].includes('nasopharynx'));
+  assert.ok(parts[1].includes('nasopharynx') && !parts[1].includes('carina') && !parts[1].includes('epiglottis'));
+  assert.equal(parts.join(' ').split(/\s+/).join(' '), t.split(/\s+/).join(' '));
+});
+
+test('short transcripts stay whole; run-ons with no full stops are still cut', () => {
+  assert.equal(JSON.stringify(O.splitTranscript('  The larynx.  ')), '["The larynx."]');
+  const runOn = Array.from({ length: 9000 }, (_, i) => 'word' + (i % 50)).join(' ');
+  const parts = O.splitTranscript(runOn);
+  assert.ok(parts.length >= 3 && parts.every(p => p.length <= 20000));
+  assert.equal(parts.join(' '), runOn);
+});
+
+test('leftovers: lines whose words are not on the touched cards come back; placed ones and chat do not', () => {
+  const concepts = [
+    { id: 'mg', label: 'Myasthenia gravis', parent: null, facts: ['Antibodies against acetylcholine receptors at the neuromuscular junction'], sections: [{ title: 'Treatment', points: ['Pyridostigmine inhibits acetylcholinesterase'], sub: [] }] },
+    { id: 'eye', label: 'Extraocular muscles', parent: 'other', facts: [], sections: [] },
+  ];
+  const t = '[Part 1 of 2 of one long study session.]\n\nMyasthenia gravis has antibodies against acetylcholine receptors at the neuromuscular junction. Pyridostigmine inhibits acetylcholinesterase. The superior rectus elevates, adducts and intorts the eye. Okay so yeah.';
+  const left = O.leftovers(t, concepts, ['mg']);
+  assert.equal(JSON.stringify(left), JSON.stringify(['The superior rectus elevates, adducts and intorts the eye.']));
+  assert.ok(O.leftoverTranscript(left).includes('- The superior rectus elevates'));
+});
+
+test('fact-check answers become open flags on the right card; a "wrong" not in their words is dropped', () => {
+  const errs = O.checkErrors({ r1: { label: 'Extraocular muscles', said: 'superior rectus does elevation and depression' } },
+    { flags: [{ ref: 'r1', title: 'Superior rectus action', wrong: 'elevation and depression', fixed: 'elevation, adduction, intorsion', why: 'Depression is inferior rectus.', sources: [{ label: 'StatPearls', query: 'superior rectus' }] },
+      { ref: 'r1', title: 'x', wrong: 'not said', why: 'y' }, { ref: 'r9', why: 'no card' }] });
+  assert.equal(errs.length, 2);
+  assert.equal(errs[0].topic, 'Extraocular muscles');
+  assert.equal(errs[0].wrong, 'elevation and depression');
+  assert.equal(errs[1].wrong, '');
+  assert.equal(O.checkPrompt([], [], 'x', {}, { newConcepts: [], updates: [] }), null);
+});

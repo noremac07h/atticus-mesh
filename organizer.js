@@ -97,9 +97,9 @@ const SUBJECTS = ['Immunology', 'Haematology', 'Cardiovascular', 'Respiratory', 
   'Microbiology', 'Pharmacology', 'Pathology principles', 'Professional practice', 'Population health'];
 const subjectsFor = M => [...new Set([...M.ORDER.filter(id => !M.N[id].parent).map(id => M.N[id].domain).filter(Boolean), ...SUBJECTS])];
 
-const cleanPoints = x => arr(x).map(p => str(p, 480)).filter(Boolean).slice(0, 24);
+const cleanPoints = x => arr(x).map(p => str(p, 480)).filter(Boolean).slice(0, 40);
 
-const cleanSections = x => arr(x).slice(0, 14).map(sc => ({ title: str(sc && sc.title, 160), points: cleanPoints(sc && sc.points),
+const cleanSections = x => arr(x).slice(0, 20).map(sc => ({ title: str(sc && sc.title, 160), points: cleanPoints(sc && sc.points),
   sub: arr(sc && sc.sub).slice(0, 6).map(ss => ({ title: str(ss && ss.title, 160), points: cleanPoints(ss && ss.points) })).filter(ss => ss.title && ss.points.length) }))
   .filter(sc => sc.title && (sc.points.length || sc.sub.length));
 
@@ -209,7 +209,8 @@ THE MOST IMPORTANT RULE: write down only what the student actually said. Never a
 
 Do this:
 0. FIRST: if the student asks to reorganize, regroup, restructure, re-sort, rename or move anything (for example "organize the cytokines by function instead"), that request overrides the current structure and you must carry it out completely, not describe it. Create the new grouping concepts in "newConcepts", put EVERY affected existing concept in "moves" with its new parent, use "renames" when an existing grouping can simply become one of the new groups, and list old groupings that end up empty or obsolete in "retire".
-1. Find every distinct medical concept the student actually discussed: diseases, drugs, drug classes, organisms, mechanisms, findings, tests, pathways. Skip filler.
+1. Find every distinct medical concept the student actually discussed: diseases, drugs, drug classes, organisms, mechanisms, findings, tests, pathways, structures. Skip filler.
+1b. NOTHING MEDICAL IS DROPPED: every medical statement in the transcript ends up in the sections of at least one concept (new or update): facts, lists (every item with its details), numbers, and explanations of why or how something happens. If a statement belongs on two concepts, put it on both. Only chat with no medical content is left out.
 2. If a concept already exists in the web, even under another name, abbreviation or misspelling ("amox" = Amoxicillin), put it in "updates" with its existing id. Never create a duplicate. A concept missing from this list may still exist under its standard full name, so always use standard full names.
 3a. LEVELS: everything at the same level under one parent must be the same kind of division. If a parent's children would mix kinds (for example function groups next to a disease, or processes next to cell types), put each kind under an organizing heading: a new concept with "facet": true whose label names the division ("Organized by function", "Diseases, syndromes & effects", "Processes", "Isotypes"). Lines marked "heading" in the web are such headings: file new concepts under the heading that fits, or add a new heading. Never park a concept in a branch it doesn't belong to (pain medicines do not belong under biologics). Only add a heading when it will hold at least two concepts and its siblings are a different kind of division.
 3b. ASPECTS STAY INSIDE: a complication, symptom, cause, test result or treatment detail of one concept (e.g. nerve pain in myeloma, bone fractures in myeloma) is NOT a new concept: put it in that concept's sections (Complications, Clinical features, Treatment…) via "updates". Make a separate concept only for something that is a topic in its own right that other concepts also relate to (e.g. AL amyloidosis, a drug, a cytokine), and then link it.
@@ -247,10 +248,10 @@ function parseProposal(M, out, back, transcript, scope = null, ctx = {}) {
   const byLabel = {}; M.ORDER.forEach(id => byLabel[M.N[id].label.toLowerCase()] = id);
   if (scope) { out = { ...out, updates: [], flags: [] }; }
   const al = x => arr(x).map(a => str(a, 40)).filter(Boolean).slice(0, 5);
-  const updates = arr(out.updates).map(u => ({ id: back[str(u.id, 40)], heard: str(u.heard, 120), aliases: al(u.aliases), gaps: cleanPoints(u.gaps).slice(0, 4), gapsCovered: arr(u.gapsCovered).map(g => str(g, 200)), slidesCovered: arr(u.slidesCovered).map(g => str(g, 200)), kind: KINDS[u.kind] ? u.kind : '', sections: cleanSections(u.sections), facts: arr(u.facts).map(f => str(f, 240)).filter(Boolean).slice(0, 6), said: str(u.said, 2000) })).filter(u => u.id && M.N[u.id]);
+  const updates = arr(out.updates).map(u => ({ id: back[str(u.id, 40)], heard: str(u.heard, 120), aliases: al(u.aliases), gaps: cleanPoints(u.gaps).slice(0, 4), gapsCovered: arr(u.gapsCovered).map(g => str(g, 200)), slidesCovered: arr(u.slidesCovered).map(g => str(g, 200)), kind: KINDS[u.kind] ? u.kind : '', sections: cleanSections(u.sections), facts: arr(u.facts).map(f => str(f, 240)).filter(Boolean).slice(0, 6), said: str(u.said, 4000) })).filter(u => u.id && M.N[u.id]);
   const fresh = [];
   for (const c of arr(out.newConcepts)) {
-    const item = { key: str(c.key, 40), label: str(c.label, 120), parentRaw: str(c.parent, 40), subject: str(c.subject, 40), implied: !!c.implied, facet: !!c.facet, discipline: DISCIPLINES.includes(c.discipline) ? c.discipline : '', aliases: al(c.aliases), gaps: cleanPoints(c.gaps).slice(0, 4), kind: KINDS[c.kind] ? c.kind : '', sections: cleanSections(c.sections), facts: arr(c.facts).map(f => str(f, 240)).filter(Boolean).slice(0, 6), said: str(c.said, 2000) };
+    const item = { key: str(c.key, 40), label: str(c.label, 120), parentRaw: str(c.parent, 40), subject: str(c.subject, 40), implied: !!c.implied, facet: !!c.facet, discipline: DISCIPLINES.includes(c.discipline) ? c.discipline : '', aliases: al(c.aliases), gaps: cleanPoints(c.gaps).slice(0, 4), kind: KINDS[c.kind] ? c.kind : '', sections: cleanSections(c.sections), facts: arr(c.facts).map(f => str(f, 240)).filter(Boolean).slice(0, 6), said: str(c.said, 4000) };
     if (!item.label) continue;
     const dup = byLabel[item.label.toLowerCase()];
     if (dup) { updates.push({ id: dup, heard: item.label, aliases: item.aliases, gaps: item.gaps, gapsCovered: [], kind: item.kind, sections: item.sections, facts: item.facts, said: item.said }); if (item.key) keyMap[item.key] = dup; continue; }
@@ -509,6 +510,117 @@ function undoOps(session, sid, concepts, links, flags, lomaps) {
   return ops;
 }
 
+/* ---------- Long transcripts: cut where the topic turns ----------
+   One pass of Claude does a part well up to about 20,000 characters; past that, cards get squeezed (fixed caps per
+   card) and the call can time out. A long transcript is cut into parts of about `target` characters, each cut at the
+   sentence where the words before and after share least (where the topic turns), helped by a paragraph break or a
+   "next / moving on / now let's" turn. Every part is at least `min` long, at most `max`; nothing is dropped or reordered. */
+const TURN = /^(ok(ay)?|so|right|alright|next|moving on|now|then|let'?s|the next|another|on to|onto)\b/i;
+function splitTranscript(text, { target = 15000, min = 8000, max = 20000, window = 1500 } = {}) {
+  const t = String(text || '').trim();
+  if (t.length <= max) return t ? [t] : [];
+  // Sentences, each with whether a paragraph starts after it. A run-on with no full stops is cut at words.
+  const sents = [];
+  for (const para of t.split(/\n\s*\n+/)) {
+    const ss = para.split(/(?<=[.!?])\s+|\n+/).map(x => x.trim()).filter(Boolean);
+    for (const x of ss) {
+      if (x.length <= 800) { sents.push({ s: x, para: false }); continue; }
+      const w = x.split(/\s+/); let cur = [];
+      for (const word of w) { cur.push(word); if (cur.join(' ').length >= 500) { sents.push({ s: cur.join(' '), para: false }); cur = []; } }
+      if (cur.length) sents.push({ s: cur.join(' '), para: false });
+    }
+    if (sents.length) sents[sents.length - 1].para = true;
+  }
+  const words = sents.map(x => loWords(x.s)), len = sents.map(x => x.s.length + 1);
+  const side = (from, step) => { const w = new Set(); let n = 0; for (let i = from; i >= 0 && i < sents.length && n < window; i += step) { n += len[i]; words[i].forEach(x => w.add(x)); } return w; };
+  // How alike the text either side of the cut after sentence i is (0 = nothing shared): lower is a better cut.
+  const score = i => {
+    const a = side(i, -1), b = side(i + 1, 1); let both = 0; a.forEach(x => { if (b.has(x)) both++; });
+    const sim = a.size && b.size ? both / Math.sqrt(a.size * b.size) : 0;
+    return sim - (sents[i].para ? 0.08 : 0) - (TURN.test(sents[i + 1].s) ? 0.06 : 0);
+  };
+  const parts = []; let from = 0;
+  const left = i => len.slice(i).reduce((x, y) => x + y, 0);
+  while (left(from) > max) {
+    const rest = left(from); let size = 0, best = -1, bestScore = Infinity;
+    for (let i = from; i < sents.length - 1; i++) {
+      size += len[i];
+      if (size > max) break;
+      if (size < min || rest - size < min) continue;
+      const sc = score(i) + Math.abs(size - target) / max * 0.15;
+      if (sc < bestScore) { bestScore = sc; best = i; }
+    }
+    if (best < 0) { size = 0; best = from; while (best < sents.length - 2 && size + len[best] < target) size += len[best++]; }
+    parts.push(sents.slice(from, best + 1)); from = best + 1;
+  }
+  parts.push(sents.slice(from));
+  // Back to text: paragraph breaks kept, sentences joined by a space.
+  return parts.map(p => p.map((x, j) => x.s + (j < p.length - 1 ? (x.para ? '\n\n' : ' ') : '')).join('').trim()).filter(Boolean);
+}
+
+/* ---------- Fact-check: what the student said, before it's saved ----------
+   The page and Atticus ask the same question; the answer becomes open flags (their own words stay as they said them). */
+function buildCheckPrompt(entries) {
+  return `A medical student dictated these statements while studying, and study points were written from them. Check them for clear factual errors.
+
+${entries.map(e => `${e.ref} | ${e.label}\nSAID: "${e.said}"\nPOINTS: ${e.points.map((p, i) => `(${i + 1}) ${p}`).join(' ')}`).join('\n\n')}
+
+Rules:
+- Flag only clear factual errors, not omissions, simplifications or style.
+- "wrong": the incorrect phrase copied exactly, character for character, from SAID.
+- "fixed": the corrected version of that phrase. "why": a short explanation, like a tutor.
+- "point": the exact POINT text that carries the same error, copied exactly, or "" if none. "pointFixed": that point corrected.
+- "sources": 1 or 2 references to look it up, each {"label": "StatPearls: Macrolides", "query": "macrolides statpearls"}. Give a search query, never a URL.
+Reply with only this JSON (an empty list if nothing is wrong): {"flags": [{"ref": "r1", "title": "3 to 5 words", "wrong": "", "fixed": "", "why": "", "point": "", "pointFixed": "", "sources": [{"label": "", "query": ""}]}]}`;
+}
+/* For Atticus: the fact-check question for an organize reply, or null when nothing was said. refs say which card each is. */
+function checkPrompt(concepts, links, transcript, back, reply) {
+  const M = loadModel(concepts, links);
+  const prop = parseProposal(M, reply, back || {}, transcript, null, {});
+  const entries = [], refs = {};
+  arr(prop && prop.items).forEach(p => {
+    if (p.kind !== 'node' && p.kind !== 'update') return;
+    const d = p.data; if (!d.said) return;
+    const points = [...arr(d.facts), ...arr(d.sections).flatMap(sc => [...arr(sc.points), ...arr(sc.sub).flatMap(x => arr(x.points))])].map(stripPhotos).slice(0, 25);
+    const ref = 'r' + (entries.length + 1), label = p.kind === 'node' ? d.label : (M.N[d.id] || {}).label || '';
+    refs[ref] = { label, said: d.said };
+    entries.push({ ref, label, said: d.said.slice(0, 1500), points });
+  });
+  return entries.length ? { prompt: buildCheckPrompt(entries), refs } : null;
+}
+/* The fact-check's answer as errors for apply (opts.errors): each on the card it's about, as an open flag. */
+function checkErrors(refs, out) {
+  return arr(out && out.flags).map(f => {
+    const r = (refs || {})[str(f && f.ref, 10)]; if (!r) return null;
+    const why = str(f.why, 1200); if (!why) return null;
+    let wrong = str(f.wrong, 600); if (wrong && !String(r.said).includes(wrong)) wrong = '';
+    return { topic: r.label, title: str(f.title, 80) || 'Possible mistake', wrong, fixed: str(f.fixed, 600), why,
+      sources: arr(f.sources).map(x => ({ label: str(x && x.label, 120), query: str(x && x.query, 160) })).filter(x => x.label || x.query).slice(0, 2) };
+  }).filter(Boolean);
+}
+
+/* ---------- Nothing said is lost: lines that didn't land on a card ----------
+   A sentence counts as placed when at least half its content words are on the cards this part touched (with their
+   parents and children). The rest go back through as one more small part ("leftovers"). Free: no Claude call. */
+const FILLER = new Set('the and but for with from that this these those there their they them then than into onto about also just like really basically actually okay yeah you your our its was were are been being have has had not can could would should will shall may might must does did done get got going gonna kind sort thing things way lot right well now know mean think say said see one two very more most much many some any all each other such only own same too here what when where which who why how let lets'.split(' '));
+const sayWords = t => new Set(String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !FILLER.has(w)).map(stem));
+function cardText(c) {
+  const out = [c.label, ...arr(c.aliases), ...arr(c.facts)];
+  for (const sc of arr(c.sections)) { out.push(sc && sc.title, ...arr(sc && sc.points)); for (const ss of arr(sc && sc.sub)) out.push(ss && ss.title, ...arr(ss && ss.points)); }
+  for (const q of arr(c.said)) out.push(q && typeof q === 'object' ? q.text : q);
+  return out.filter(Boolean).join(' ');
+}
+const transcriptSentences = t => String(t || '').replace(/^\[[^\]]*\]\s*/, '').split(/(?<=[.!?])\s+|\n+/).map(x => x.replace(/^[-*•·\s]+/, '').trim()).filter(Boolean);
+function leftovers(transcript, concepts, ids) {
+  const byId = {}; arr(concepts).forEach(c => { if (c && c.id) byId[c.id] = c; });
+  const want = new Set(arr(ids).filter(id => byId[id]));
+  arr(concepts).forEach(c => { if (c && want.has(c.parent)) want.add(c.id); });
+  [...want].forEach(id => { const p = byId[id] && byId[id].parent; if (p && byId[p]) want.add(p); });
+  const have = new Set(); want.forEach(id => sayWords(cardText(byId[id])).forEach(w => have.add(w)));
+  return transcriptSentences(transcript).filter(x => { const w = [...sayWords(x)]; return w.length >= 4 && w.filter(y => have.has(y)).length / w.length < 0.5; });
+}
+const leftoverTranscript = lines => `[Lines from this study session that are not on any card yet. Place every medical statement on the card it belongs to (an existing card as an update, or a new card), keeping every detail; leave out only chat with no medical content.]\n\n${arr(lines).map(l => '- ' + l).join('\n')}`;
+
 root.MeshOrganizer = { REL, KINDS, BASE, TRAPS, TITLE_ALIASES, KIND_TEXT, SUBJECTS, DISCIPLINES, KIND_DISCIPLINE, disciplineOf, subjectsFor, arr, str, cleanPoints, cleanSections, mergeSections, isSlide, stripPhotos, SLIDE,
-  aliases, meshForPrompt, buildPrompt, objectivesForPrompt, relevantObjectives, loLinkOps, parseProposal, loadModel, autoOps, undoOps, prepare, apply, setIdMaker: f => { newId = f; } };
+  aliases, meshForPrompt, buildPrompt, splitTranscript, buildCheckPrompt, checkPrompt, checkErrors, leftovers, leftoverTranscript, objectivesForPrompt, relevantObjectives, loLinkOps, parseProposal, loadModel, autoOps, undoOps, prepare, apply, setIdMaker: f => { newId = f; } };
 })(typeof window !== 'undefined' ? window : globalThis);
