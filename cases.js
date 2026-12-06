@@ -183,6 +183,37 @@ function requestMove(id, to) {
   MOVES = [...MOVES, { id, to, at: new Date().toISOString() }]; lastHTML = ''; schedule();
   API.meshRef.collection('atticus').doc('planmoves').set({ requests: MOVES }).catch(() => API.toast('Couldn’t save that move. Try again.'));
 }
+/* Dragging a row by its grip onto another day: the same request as "Move to…" (mouse and touch alike,
+   by pointer events; the grip takes the touch so the page doesn't scroll). Near the top or bottom edge the page scrolls. */
+let planDrag = null;
+function dayUnder(x, y) { const el = document.elementFromPoint(x, y); return el && el.closest('section[data-day]'); }
+function dragMove(ev) {
+  const g = planDrag; if (!g) return;
+  ev.preventDefault();
+  g.ghost.style.transform = `translate(${ev.clientX - g.dx}px, ${ev.clientY - g.dy}px)`;
+  const s = dayUnder(ev.clientX, ev.clientY);
+  if (s !== g.over) { if (g.over) g.over.classList.remove('plan-drop'); g.over = s && s.dataset.day !== g.from ? s : null; if (g.over) g.over.classList.add('plan-drop'); }
+  g.edge = ev.clientY < 70 ? -1 : ev.clientY > innerHeight - 70 ? 1 : 0;
+}
+function dragEnd(ev) {
+  const g = planDrag; if (!g) return;
+  removeEventListener('pointermove', dragMove); removeEventListener('pointerup', dragEnd); removeEventListener('pointercancel', dragEnd);
+  clearInterval(g.scroll); g.ghost.remove(); g.row.classList.remove('plan-dragging'); if (g.over) g.over.classList.remove('plan-drop');
+  planDrag = null;
+  if (ev.type === 'pointerup' && g.over) requestMove(g.id, g.over.dataset.day);
+  else if (g.dirty) schedule();
+}
+document.addEventListener('pointerdown', ev => {
+  const grip = ev.target.closest && ev.target.closest('[data-drag]'); if (!grip || planDrag || ev.button > 0) return;
+  ev.preventDefault();
+  const row = grip.closest('li'), r = row.getBoundingClientRect(), ghost = row.cloneNode(true), from = row.closest('section[data-day]');
+  ghost.classList.add('plan-ghost'); ghost.style.width = r.width + 'px'; ghost.style.left = '0px'; ghost.style.top = '0px';
+  ghost.style.transform = `translate(${r.left}px, ${r.top}px)`;
+  document.body.appendChild(ghost); row.classList.add('plan-dragging');
+  planDrag = { id: grip.dataset.drag, from: from && from.dataset.day, row, ghost, dx: ev.clientX - r.left, dy: ev.clientY - r.top, over: null, edge: 0, dirty: false,
+    scroll: setInterval(() => { if (planDrag && planDrag.edge) scrollBy(0, planDrag.edge * 14); }, 30) };
+  addEventListener('pointermove', dragMove, { passive: false }); addEventListener('pointerup', dragEnd); addEventListener('pointercancel', dragEnd);
+});
 function togglePlanTick(id) {
   const ids = { ...TICKS }; if (ids[id]) delete ids[id]; else ids[id] = new Date().toISOString();
   TICKS = ids; lastHTML = ''; schedule();
@@ -193,10 +224,11 @@ const handNote = i => /^mcq-(\d+)/.test(i.id || '') ? `Ask Atticus: “quiz me o
 const tickBox = on => `<span class="plan-box${on ? ' on' : ''}" role="img" aria-label="${on ? 'Done' : 'Not done'}"></span>`;
 // The plan's rows: a tick box, the title, and the day or time left. `from` is the label the next page shows in its breadcrumbs.
 // `hand`: the plan id of work ticked by hand; its box is a button.
-function planRow(title, href, done, note, hand = '', how = '') {
+function planRow(title, href, done, note, hand = '', how = '', drag = '') {
+  const grip = drag ? `<span class="plan-grip" data-drag="${esc(drag)}" role="img" aria-label="Drag ${esc(title)} to another day" title="Drag to another day"></span>` : '';
   const box = hand ? `<button class="plan-box plan-box-btn${done ? ' on' : ''}" data-plan-tick="${esc(hand)}" aria-pressed="${done}" aria-label="${done ? 'Done: untick' : 'Tick when done'}: ${esc(title)}"></button>` : tickBox(done);
   const inner = `<span class="lo-head"><span class="lo-text">${hand ? '' : box}${esc(title)}${how ? `<span class="lo-gaps">${esc(how)}</span>` : ''}</span><span class="muted-note">${esc(note)}</span></span>`;
-  return `<li class="lo lo-row ${done ? 'ms-row-solid' : ''}">${hand ? box : ''}${href ? `<a href="${esc(href)}" data-plan-from="${esc(title)}">${inner}</a>` : `<span>${inner}</span>`}</li>`;
+  return `<li class="lo lo-row ${done ? 'ms-row-solid' : ''}${drag ? ' plan-drag' : ''}">${hand ? box : ''}${href ? `<a href="${esc(href)}" data-plan-from="${esc(title)}">${inner}</a>` : `<span>${inner}</span>`}${grip}</li>`;
 }
 const handOf = i => i.tick ? window.MeshPlan.base(i.id) : '';
 function planView(arg) {
@@ -213,13 +245,13 @@ function planView(arg) {
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
   const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
   if (ahead.length) { const t = shown.find(d => d.date === today); if (t) t.items = [...arr(t.items), ...ahead]; else shown.unshift({ date: today, items: ahead }); }
-  const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.depth ? ' · ' + i.depth : '') + (i.moved ? ' · moved by you' : '');
+  const note = (i, done) => done ? (i.ahead ? `Done ahead · planned ${shortDay(i.ahead)}` : 'Done') : hmin(Number(i.minutes) || 0) + (i.moved ? ' · moved by you' : '');
   const moveDays = left.map(d => d.date);
   const exams = Object.fromEntries(arr(STUDY.exams).map(x => [x.date, x.name]));
   for (const x of arr(STUDY.exams)) if (x.date >= today && !shown.some(d => d.date === x.date)) shown.push({ date: x.date, items: [] });
   shown.sort((a, b) => a.date < b.date ? -1 : 1);
   const dayList = d => { const items = arr(d.items), t = items.filter(i => !planDone(i)).reduce((n, i) => n + (Number(i.minutes) || 0), 0), n = items.filter(planDone).length;
-    return `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3>${d.over ? `<p class="plan-over">Over its time: ${esc(d.over)}. Move something or ask Atticus what to cut.</p>` : ''}<ul class="lo-list">${items.map(i => { const done = planDone(i); return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i)) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : '') + (movable(i) ? moveLine(i, moveDays, d.date) : ''); }).join('')}</ul></section>`; };
+    return `<section class="topic"${moveDays.includes(d.date) ? ` data-day="${esc(d.date)}"` : ''}><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}${d.date === today ? ' · today' : ''}${exams[d.date] ? ` · <span class="plan-exam">${esc(exams[d.date])}</span>` : ''} <span class="muted-note">${items.length ? `${n ? `${n} done · ` : ''}${hmin(t)} left` : ''}</span></h3>${d.over ? `<p class="plan-over">Over its time: ${esc(d.over)}. Move something or ask Atticus what to cut.</p>` : ''}<ul class="lo-list">${items.map(i => { const done = planDone(i); const drag = movable(i) && !MOVES.some(m => m.id === window.MeshPlan.base(i.id)) ? window.MeshPlan.base(i.id) : ''; return planRow(i.title, window.MeshPlan.link(i), done, note(i, done), handOf(i), done ? '' : handNote(i), drag) + (isReview(i) ? gradeLine(i, done) : done ? rateLine(i) : '') + (movable(i) ? moveLine(i, moveDays, d.date) : ''); }).join('')}</ul></section>`; };
   // Earlier days: the record of what was done on each.
   const past = days.filter(d => d.date < today && arr(d.items).some(planDone)).reverse();
   const record = past.length ? `<details class="plan-past"><summary>Done on earlier days <span class="muted-note">${past.reduce((n, d) => n + arr(d.items).filter(planDone).length, 0)} items</span></summary>${past.map(d => `<section class="topic"><h3>${esc(new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))} <span class="muted-note">${arr(d.items).filter(planDone).length} done</span></h3><ul class="lo-list">${arr(d.items).filter(planDone).map(i => planRow(i.title, window.MeshPlan.link(i), true, note(i, true)) + (isReview(i) ? '' : rateLine(i))).join('')}</ul></section>`).join('')}</details>` : '';
@@ -232,7 +264,7 @@ function planGroup(id, days) {
   if (!it) return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>No longer in the plan</h2><p class="sub">The plan was rebuilt since this link was made. <a href="#/plan">Back to the study plan</a>.</p></div></header>`;
   const want = new Set(it.los), us = units(official()).filter(u => u.members.some(o => want.has(o.id)));
   const known = us.filter(u => examTick(u)).length;
-  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>${esc(it.title.replace(/: \d+ LOs?(?= \(|$)/, ''))}</h2><p class="sub">${known} of ${us.length} LO${us.length === 1 ? '' : 's'} known · planned ${esc(shortDay(it.date))} · ${hmin(it.minutes)}. An LO is ticked when you mark it known on its page.</p></div></header>
+  return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>${esc(it.title.replace(/: \d+ LOs?(?= \(|$)/, ''))}</h2><p class="sub">${it.detail ? esc(it.detail) + '. ' : ''}${known} of ${us.length} LO${us.length === 1 ? '' : 's'} known · planned ${esc(shortDay(it.date))} · ${hmin(it.minutes)}${it.depth ? ' · ' + esc(it.depth) : ''}. An LO is ticked when you mark it known on its page.</p></div></header>
     <ul class="lo-list">${us.map(u => loRow(u, true)).join('') || '<li class="muted-note">These LOs are no longer on your December exam.</li>'}</ul>`;
 }
 /* Pages opened from the study plan show the way back: Exam view › Study plan › Pharmacology part 1.
@@ -910,7 +942,7 @@ function ensureHub() {
   return hub;
 }
 let renderQueued = false;
-function schedule() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
+function schedule() { if (renderQueued || planDrag) { if (planDrag) planDrag.dirty = true; return; } renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
 let lastHTML = '';
 function render() {
   const h = ensureHub(), phone = API.isPhone();

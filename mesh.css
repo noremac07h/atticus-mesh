@@ -936,6 +936,15 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 
 /* Study plan: a tick box beside each row (shows progress; real results tick it). */
 .plan-move-line { margin: -.2em 0 .5em 1.6em; font-size: .85em; }
+/* Drag a plan row to another day by its grip. */
+.plan-drag { display: flex; align-items: stretch; } .plan-drag > a, .plan-drag > span:not(.plan-grip) { flex: 1; min-width: 0; }
+.plan-grip { flex: none; width: 2.2em; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--ink-3); border-radius: 8px; }
+.plan-grip::before { content: "\22EE\22EE"; letter-spacing: -.35em; font-size: 1.1em; padding-right: .35em; }
+.plan-grip:hover { color: var(--ink); background: var(--bg); }
+.plan-dragging { opacity: .35; }
+.plan-ghost { position: fixed; z-index: 50; pointer-events: none; list-style: none; background: var(--panel); border-radius: 10px; box-shadow: var(--shadow); opacity: .95; }
+section.plan-drop { outline: 2px dashed var(--ink-2); outline-offset: 4px; border-radius: 10px; }
+@media print { .plan-grip { display: none; } }
 .plan-move-line select { font: inherit; margin-left: .3em; }
 .plan-over { margin: .1em 0 .4em; color: var(--bad); font-size: .9em; }
 .plan-box { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -.15em; border: 1.5px solid var(--ink-3); border-radius: 3px; flex: none; }
