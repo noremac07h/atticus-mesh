@@ -796,7 +796,8 @@ function anatomyView(arg, kind = 'anatomy') {
   const weeks = anaWeeks(kind), name = kind === 'histology' ? 'Histology lists' : 'Anatomy lists';
   if (!weeks.length) return `<div class="hub-empty"><h2>${name}</h2><p>${loaded.has(kind) ? 'Your lists appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
   const all = weeks.reduce((t, w) => t + anaItems(w).length, 0), done = weeks.reduce((t, w) => t + anaDone(w), 0);
-  const w = weeks.find(x => x.id === arg);
+  // "#/anatomy/<week>/<item>" (from Atticus): that structure or practical task, highlighted and scrolled to.
+  const [wid, focus] = String(arg || '').split('/'), w = weeks.find(x => x.id === wid);
   const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
   if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.${kind === 'histology' ? '' : ' Practical tasks are optional and never count.'}</p></div></header>
     <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)).filter(i => !i.k), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
@@ -805,11 +806,11 @@ function anatomyView(arg, kind = 'anatomy') {
   const by = { see: ((DB.anatick[w.id] || {}).seeBy) || {}, fn: ((DB.anatick[w.id] || {}).fnBy) || {} };
   const box = (k, id, on, label) => { const from = on && by[k] && by[k][id]; return `<label class="ana-tick"${from ? ` title="${esc((k === 'see' ? 'Ticked from spotter practice on ' : 'Ticked by Atticus from your recording: ') + from)}"` : ''}><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}${from ? ' <span class="muted-note">(auto)</span>' : ''}</label>`; };
   const li = (g, i) => { const c = anaCard(arr(g.heads).slice(-1)[0], i.t), ok = see[i.id] && fn[i.id];
-    return anaOnly && ok ? '' : `<li class="ana-row${ok ? ' on' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}<button class="btn ana-both" data-ana-both data-week="${esc(w.id)}" data-item="${esc(i.id)}" aria-pressed="${!!ok}">Both</button></li>`; };
+    return anaOnly && ok && i.id !== focus ? '' : `<li class="ana-row${ok ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}<button class="btn ana-both" data-ana-both data-week="${esc(w.id)}" data-item="${esc(i.id)}" aria-pressed="${!!ok}">Both</button></li>`; };
   // A practical line: a note (what a preset shows) or a step (a direction) has no box; a task or question does, with its steps under it.
   const taskLi = i => i.k === 'note' ? `<li class="ana-row ana-note">${esc(i.t)}</li>`
     : i.k === 'step' ? `<li class="ana-row ana-step">${esc(i.t)}</li>`
-    : anaOnly && task[i.id] ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}"><span class="ana-name">${esc(i.t)}${arr(i.steps).length ? `<ol class="ana-steps">${arr(i.steps).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}</span>${box('task', i.id, task[i.id], 'Done')}</li>`;
+    : anaOnly && task[i.id] && i.id !== focus ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${esc(i.t)}${arr(i.steps).length ? `<ol class="ana-steps">${arr(i.steps).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}</span>${box('task', i.id, task[i.id], 'Done')}</li>`;
   // A station: one tick at its heading does every task under it (or clears them all when all are done).
   const taskGrp = g => {
     const ids = arr(g.items).filter(i => !i.k).map(i => i.id), all = ids.length && ids.every(id => task[id]), rows = arr(g.items).map(taskLi).join('');
@@ -821,7 +822,7 @@ function anatomyView(arg, kind = 'anatomy') {
   return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2><p class="sub">${anaItems(w).length ? `${anaDone(w)} of ${anaItems(w).length} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.'}</p></div></header>
     ${anaItems(w).length ? `<div class="hub-filters"><label><input type="checkbox" data-ana-only${anaOnly ? ' checked' : ''}> Only what’s left</label></div>` : ''}
     ${arr(w.lists).map(g => grp(g, arr(g.items).map(i => li(g, i)).join(''))).join('')}
-    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(taskGrp).join('')}</details>` : ''}`;
+    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length && !arr(w.tasks).some(g => arr(g.items).some(i => i.id === focus)) ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(taskGrp).join('')}</details>` : ''}`;
 }
 async function saveAna(week, kinds, items, on) {
   const before = DB.anatick[week], { id, ...rest } = before || {}, data = { ...rest };
@@ -1000,7 +1001,11 @@ function onRoute() {
   if (route.view === 'card') { route.view = 'map'; schedule(); const id = route.arg; const go = () => { if (!API.openCard(id)) setTimeout(go, 400); }; go(); return; }
   if (route.view === 'review') { route.view = 'map'; schedule(); const go = () => { if (!API.ORDER.length) return setTimeout(go, 400); API.startQuiz(API.quizDue().slice(0, 12), 'Due reviews'); }; go(); return; }
   if (route.view === 'map') API.showMap();
+  // "#/study/<objective>" (from Atticus): the objective's study view, as its Study view button opens it.
+  if (route.view === 'study') { const id = route.arg; route.view = 'map'; schedule(); const go = () => { const o = DB.objectives[id]; if (!o || !API.ORDER.length) return setTimeout(go, 400); API.askQuestion(o.text); }; go(); return; }
   lastHTML = ''; schedule();
+  // A linked structure or task: scrolled to once it's drawn.
+  if (/^(anatomy|histology)$/.test(route.view) && route.arg.includes('/')) { let n = 0; const go = () => { const el = document.querySelector('.ana-focus'); if (el) el.scrollIntoView({ block: 'center' }); else if (n++ < 20) setTimeout(go, 300); }; setTimeout(go, 100); }
 }
 addEventListener('hashchange', onRoute);
 onRoute();

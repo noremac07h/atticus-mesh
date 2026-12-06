@@ -944,6 +944,7 @@ details.sec.lo-hit > summary { box-shadow: inset 3px 0 0 var(--l-treats); }
 .plan-ghost { position: fixed; z-index: 50; pointer-events: none; list-style: none; background: var(--panel); border-radius: 10px; box-shadow: var(--shadow); opacity: .95; }
 section.plan-drop { outline: 2px dashed var(--ink-2); outline-offset: 4px; border-radius: 10px; }
 @media print { .plan-grip { display: none; } }
+.ana-focus { outline: 2px solid var(--ink-2); outline-offset: 2px; border-radius: 6px; }
 .plan-over { margin: .1em 0 .4em; color: var(--bad); font-size: .9em; }
 .plan-box { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -.15em; border: 1.5px solid var(--ink-3); border-radius: 3px; flex: none; }
 .plan-box.on { background: var(--ok); border-color: var(--ok); position: relative; }
