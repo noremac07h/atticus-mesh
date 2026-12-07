@@ -131,7 +131,7 @@
   async function loadCollection(coll) {
     const prefix = coll + "/";
     let from = 0;
-    const step = 1000, rows = [];
+    const step = 1000, rows = [], before = [...cache.keys()].filter(path => parentOf(path) === coll);
     try {
       for (;;) {
         const r = await sb.from("docs").select("path,data,version").like("path", prefix + "%").range(from, from + step - 1);
@@ -140,6 +140,9 @@
         if (r.data.length < step) break;
         from += step;
       }
+      // Gone from the store (deleted while the live channel was down): gone here too. One written during the read stays.
+      const have = new Set(rows.map(x => x.path));
+      for (const path of before) if (!have.has(path)) cache.delete(path);
       IDB.replaceColl(coll, rows).catch(() => {});
     } catch (e) {
       const saved = offlineErr(e) ? await IDB.coll(coll) : null;
@@ -230,19 +233,39 @@
     changed(path);
   }
 
-  /* Live: other devices (and Atticus) change docs too. */
-  let live = false;
+  /* Live: other devices (and Atticus) change docs too. The channel drops now and then (background tab, sleep, a
+     network change) and what changed meanwhile isn't sent again: live.js rejoins it, and everything the page is
+     showing is read again after a rejoin, when the page comes back on screen or online, or after a sleep. */
+  let live = false, joins = 0;
   function startLive() {
     if (live) return; live = true;
-    sb.channel("mesh-" + uid)
-      .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "user_id=eq." + uid }, p => {
-        const path = (p.new && p.new.path) || (p.old && p.old.path);
-        if (!path || !/^(mesh|palace|meshai)\//.test(path)) return;
-        if (p.eventType === "DELETE") { cache.delete(path); IDB.del(path).catch(() => {}); }
-        else { cache.set(path, { data: p.new.data, version: p.new.version || 1 }); IDB.put(path, cache.get(path)).catch(() => {}); }
-        changed(path);
-      }).subscribe();
+    window.MeshLive.keep({
+      join: onStatus => sb.channel("mesh-" + uid + "-" + (++joins))
+        .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "user_id=eq." + uid }, p => {
+          const path = (p.new && p.new.path) || (p.old && p.old.path);
+          if (!path || !/^(mesh|palace|meshai)\//.test(path)) return;
+          if (p.eventType === "DELETE") { cache.delete(path); IDB.del(path).catch(() => {}); }
+          else { cache.set(path, { data: p.new.data, version: p.new.version || 1 }); IDB.put(path, cache.get(path)).catch(() => {}); }
+          changed(path);
+        }).subscribe(onStatus),
+      leave: ch => sb.removeChannel(ch),
+      catchUp,
+    });
+    window.MeshLive.wake({ catchUp });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") catchUp("shown"); });
+    addEventListener("online", () => catchUp("online"));
   }
+  // Read again what the page shows: watched collections and docs. At most every 15 s unless the channel came back.
+  let caughtAt = 0, catching = false;
+  async function catchUp(why) {
+    if (!uid || catching || pendingSaves || (why !== "reconnected" && Date.now() - caughtAt < 15000)) return;
+    catching = true; caughtAt = Date.now();
+    try {
+      for (const [coll, fns] of [...collWatchers]) if (fns.size && loadedColls.has(coll)) await refreshColl(coll).catch(() => {});
+      for (const [path, fns] of [...docWatchers]) if (fns.size) await loadDoc(path).then(() => fns.forEach(fn => fn())).catch(() => {});
+    } finally { catching = false; }
+  }
+  async function refreshColl(coll) { await loadCollection(coll); (collWatchers.get(coll) || []).forEach(fn => fn()); }
 
   /* Tell Atticus the page is open (only while it's on screen). */
   let presenceTimer = null;
@@ -293,6 +316,8 @@
     return {
       path: coll,
       doc: id => docRef(coll + "/" + (id || newId())),
+      // Read it again now (a backstop while waiting on Atticus), and tell whoever watches it.
+      async refresh() { await connect(); return refreshColl(coll); },
       onSnapshot(next, onErr) {
         let on = true;
         const fire = () => { if (on && loadedColls.has(coll)) next(collSnapshot(coll)); };

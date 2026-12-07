@@ -16,6 +16,8 @@ same login.
   Claude's reply, card layouts). Shared with Atticus, which runs the same file.
 - `fsrs.js`: the review scheduler (FSRS-5), shared by card reviews and the palace.
 - `shim.js`: the store, the offline copy, photos, and Claude through Atticus.
+- `live.js`: keeps live updates live: rejoins the Supabase channel when it drops and has the shim read again what
+  the page shows (after a rejoin, back on screen, back online, after a sleep); the transcripts' place in Atticus's line.
 - `head.js`, `appearance.js`: offline support and light/dark, before and after load.
 - `vendor/`: supabase-js 2.45.4, JSZip 3.10.1, pdf.js 3.11.174 (served from here,
   not a CDN; the page's Content Security Policy only allows scripts from this site).

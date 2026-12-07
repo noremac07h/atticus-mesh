@@ -3221,6 +3221,7 @@ function renderJobs() {
   if (!shown.length) { jobBox.hidden = true; jobBox.innerHTML = ''; return; }
   jobBox.hidden = false;
   const n = x => Number(x) || 0, plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  const line = window.MeshLive.queue(JOBS);   // Atticus does them one at a time, oldest first
   jobBox.innerHTML = shown.map(j => {
     const st = j.stats || {}, parts = arr(j.parts), real = parts.filter(p => !p.leftover).length || 1;
     const sofar = [st.newConcepts != null ? plural(n(st.newConcepts), 'new card') : '', st.updated != null ? plural(n(st.updated), 'update') : '', n(st.flags) ? plural(n(st.flags), 'possible mistake') : ''].filter(Boolean).join(' · ');
@@ -3236,13 +3237,21 @@ function renderJobs() {
     }
     if (j.status === 'failed') return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h">Organizing: ${title}</p><p class="muted-note">${esc(j.error || 'It stopped.')}${parts.length && n(j.part) ? ` Parts done so far are saved.` : ''}</p>
         <div class="bg-foot"><button class="btn" data-job-drop="${esc(j.id)}">Dismiss</button><button class="btn-accept" data-job-retry="${esc(j.id)}">Carry on</button></div></div>`;
+    const q = line[j.id] || { active: true, pos: 0 };
+    if (!q.active) return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h">Queued: ${title}</p>
+      <p class="muted-note">${MeshLive.ordinal(q.pos)} in line: starts by itself when the one${q.pos > 1 ? 's' : ''} above ${q.pos > 1 ? 'are' : 'is'} done. You can close this page; it carries on.</p></div>`;
     const waiting = j.status !== 'working' && Date.now() - new Date(j.at || 0) > 60e3;
     const where = parts.length > 1 ? ` · part ${Math.min(n(j.part) + 1, parts.length)} of ${parts.length}${parts[n(j.part)] && parts[n(j.part)].leftover ? ' (missed lines)' : ''}` : '';
     return `<div class="job" data-job="${esc(j.id)}"><p class="bg-h"><span class="bg-spin" aria-hidden="true"></span>Organizing: ${title}${where}</p>
       <p class="muted-note">${waiting ? 'Waiting for Atticus on your Mac: it starts as soon as Atticus is on.' : sofar ? `So far: ${sofar}.` : 'Reading it and matching it to your cards…'} You can close this page; it carries on.</p></div>`;
   }).join('');
 }
-setInterval(() => { if (JOBS.some(j => j.status === 'queued')) renderJobs(); }, 30000);
+// A backstop to the live channel: while one is queued or being organized, the list is read again every 30 s, so a
+// finished one shows as added even if the channel dropped (it used to spin until a refresh).
+setInterval(() => {
+  if (!JOBS.some(j => j.status === 'queued' || j.status === 'working')) return;
+  if (meshRef && document.visibilityState === 'visible') meshRef.collection('inbox').refresh().catch(() => renderJobs()); else renderJobs();
+}, 30000);
 jobBox.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, ref = id => meshRef.collection('inbox').doc(id);
