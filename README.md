@@ -55,6 +55,11 @@ Docs in the `docs` table, under the user's id (RLS keeps rows private):
 - Cases and objectives (Atticus writes): `mesh/cases/wk<N>`, `mesh/objectives/<id>`,
   `mesh/clusters/<id>`; links from objectives to cards (Atticus and the page):
   `mesh/lomap/<objective id>`. A link the student removed never comes back.
+- Anatomy lists: `mesh/anatomy/w<N>` (Atticus's, from the lab sheets). A week covering two separate regions has
+  `parts` (week 21: eye, perineum review; week 23: breathing, larynx), with `part` on its list groups and task items;
+  every week or part has a region (`topic`). By topic (`#/anatomy/t-<region>`) a region's weeks are one list: a
+  structure with the same name (`MeshPlan.copyKey`, matching Atticus's `StudyPlanner.copyKey`) or a task with the same
+  words is listed once, and a tick goes on every copy. Ticks: `mesh/anatick/w<N>`, keyed by item id.
 - Memory Palace: `palace/palaces|scenes|topics|maps|settings/<id>`
 - Pictures found for cards: `mesh/pics/<card id>` (apart from the notes; line keys match
   Atticus's `MeshPictures.swift`: change both)

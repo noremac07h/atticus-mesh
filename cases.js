@@ -88,10 +88,16 @@ const losKnown = los => arr(los).length > 0 && arr(los).every(id => mapOf(id).ex
 // Hand-ticked work (past papers, past MCQs, the days between exams) is done when ticked here; Atticus reads the ticks.
 const planDone = i => !!i.done || (isReview(i) ? RECALL_ON && window.MeshRecall.reviewDone(i.id, RECALL) : losKnown(i.los) || listDoneHere(window.MeshPlan.base(i.id)) || (!!i.tick && !!TICKS[window.MeshPlan.base(i.id)]));
 // An anatomy or histology list, or a week's mini cases, finished on this page: done at once (Atticus agrees when it next looks).
+// "anat-21-eye": one part of a split week; a structure ticked in another week of its region counts.
 function listDoneHere(b) {
-  const m = /^(anat|hist|mini)-(\d+)$/.exec(b || ''); if (!m) return false;
-  const kind = { anat: 'anatomy', hist: 'histology', mini: 'mini' }[m[1]], w = Object.values(DB[kind]).find(x => +x.week === +m[2]); if (!w) return false;
-  return kind === 'mini' ? window.MeshPlan.miniDone(w, DB.minians[w.id]) : window.MeshPlan.listDone(w, DB.anatick[w.id]);
+  const p = window.MeshPlan.labId(b); if (!p || p.kind === 'recap') return false;
+  const kind = { anat: 'anatomy', hist: 'histology', mini: 'mini' }[p.kind], w = Object.values(DB[kind]).find(x => +x.week === p.week); if (!w) return false;
+  return kind === 'mini' ? window.MeshPlan.miniDone(w, DB.minians[w.id]) : window.MeshPlan.listDone(w, kind === 'anatomy' ? effTicks(w) : DB.anatick[w.id], p.part);
+}
+// The region an anatomy plan row is studied with, for the plan's Topic and Learning order views.
+function regionOf(id) {
+  const p = window.MeshPlan.labId(id); if (!p || !['anat', 'recap'].includes(p.kind)) return '';
+  const u = unitsOf(Object.values(DB.anatomy)).find(x => +x.w.week === p.week && x.part === p.part); return u ? u.region : '';
 }
 /* Reviews: work ticked off comes back before its exam (recall.js). Rated when done; reviews graded when done. */
 const isReview = i => !!window.MeshRecall.parseReview(i && i.id);
@@ -113,6 +119,8 @@ function rateItem(id, rating) {
   const R = window.MeshRecall, r = R.RATINGS.find(x => x.k === rating); if (!r) return;
   const it = window.MeshPlan.find(arr(STUDY && STUDY.days), id) || {}, prev = RECALL[id] || null;
   const info = { title: it.title || (prev && prev.title) || id, link: it.link || (prev && prev.link) || '', los: arr(it.los).length ? it.los : arr(prev && prev.los), minutes: Number(it.minutes) || (prev && prev.minutes) || 30, rating: r.k, auto: !r.grade };
+  // A part of a split week: its structures, so Atticus brings back only their Anki cards.
+  const lab = window.MeshPlan.labId(id), L = lab && lab.part && structuresOf(id); if (L) info.names = L.items.map(i => i.t);
   // A first rating changed the same day starts again; after a review it counts as one more review.
   const from = prev && prev.reps > 1 ? prev : prev && prev.pin ? { pin: prev.pin } : null;
   rerate.delete(id);
@@ -124,9 +132,10 @@ function gradeReview(id, g) {
 }
 /* The structures of an anatomy or histology item in the plan ("anat-11", "recap-11", "hist-12"). */
 function structuresOf(base) {
-  const m = /^(anat|recap|hist)-(\d+)$/.exec(base || ''); if (!m) return null;
-  const kind = m[1] === 'hist' ? 'histology' : 'anatomy', w = Object.values(DB[kind]).find(x => +x.week === +m[2]);
-  return w && anaItems(w).length ? { kind, w, items: arr(w.lists).flatMap(g => arr(g.items).map(i => ({ id: i.id, t: i.t, head: arr(g.heads).slice(-1)[0] || '' }))) } : null;
+  const p = window.MeshPlan.labId(base); if (!p || p.kind === 'mini') return null;
+  const kind = p.kind === 'hist' ? 'histology' : 'anatomy', w = Object.values(DB[kind]).find(x => +x.week === p.week);
+  const lists = w ? arr(w.lists).filter(g => !p.part || g.part === p.part) : [];
+  return lists.some(g => arr(g.items).length) ? { kind, w, items: lists.flatMap(g => arr(g.items).map(i => ({ id: i.id, t: i.t, head: anaHead(g) }))) } : null;
 }
 // One structure rated on its own: it gets its own reviews, on its list's review row.
 function rateStructure(base, itemId, k) {
@@ -252,7 +261,7 @@ function planView(arg) {
     const us = S.pick(units(official()), { ...examOpts, exam: 'december', area: 'both', skipped: false }, isSkipped).map(u => ({ key: u.key, text: u.text, week: Math.min(...u.members.map(o => Number(o.week) || 99)), area: u.members[0].area, ...unitTopic(u), ids: u.members.map(o => o.id), known: !!examTick(u) }));
     const row = r => { const done = r.done || (!r.lo && planDone(r)); return planRow(r.title, r.lo ? r.link : window.MeshPlan.link(r), done, done ? 'Done' : [shortDay(r.date), r.lo ? '' : hmin(Number(r.minutes) || 0)].filter(Boolean).join(' · '), r.lo ? '' : handOf(r)); };
     return `<header class="hub-head"><div><p class="label">${planCrumb('<a href="#/exam">Exam view</a>')}</p><h2>Study plan</h2><p class="sub">${planMode === 'order' ? 'What to learn first so the next thing makes sense.' : planMode === 'topic' ? 'Everything in the plan, by topic.' : 'Everything in the plan, by teaching week.'} Dates show the day it is planned.</p></div></header>${seg}
-      ${window.MeshPlan.views(planMode, us, days).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
+      ${window.MeshPlan.views(planMode, us, days, regionOf).map(s => `<section class="topic"><h3>${esc(s.name)} <span class="muted-note">${s.rows.filter(r => r.done).length}/${s.rows.length} done</span></h3><ul class="lo-list">${s.rows.map(row).join('')}</ul></section>`).join('')}`;
   }
   // Work finished ahead of its day shows, done, on today: Atticus moves it there; an LO group known here moves at once.
   const ahead = [], shown = left.map(d => d.date === today ? d : { ...d, items: arr(d.items).filter(i => { if (!i.done && planDone(i)) { ahead.push({ ...i, ahead: d.date }); return false; } return true; }) });
@@ -798,39 +807,111 @@ function anaCard(head, t) {
 const anaWeeks = kind => Object.values(DB[kind]).filter(w => examOpts.exam !== 'december' || w.week <= 23).sort((a, b) => a.week - b.week);
 const anaItems = w => arr(w.lists).flatMap(g => arr(g.items));
 const anaTicks = (w, k) => ((DB.anatick[w.id] || {})[k]) || {};
-const anaDone = w => anaItems(w).filter(i => anaTicks(w, 'see')[i.id] && anaTicks(w, 'fn')[i.id]).length;
-let anaOnly = false;
+const anaHead = g => arr(g.heads).slice(-1)[0] || '';
+/* A week whose lab covers two separate regions has parts (Atticus's AnatomyLists.parts: week 21 the eye and the
+   perineum review, week 23 the airway and breathing muscles and the larynx), each with its own lists, tasks and count.
+   Every week or part has a region (`topic`): by topic, a region's weeks are one list (all the pelvis weeks). */
+const unitsOf = ws => ws.flatMap(w => arr(w.parts).length
+  ? arr(w.parts).map(p => ({ w, part: p.id, id: `${w.id}-${p.id}`, name: p.name || p.id, region: p.topic || '' }))
+  : [{ w, part: '', id: w.id, name: w.name, region: w.topic || '' }]);
+const anaUnits = kind => unitsOf(anaWeeks(kind));
+const unitLists = u => arr(u.w.lists).filter(g => !u.part || g.part === u.part);
+const unitTasks = u => arr(u.w.tasks).map(g => ({ ...g, items: arr(g.items).filter(i => !u.part || i.part === u.part) })).filter(g => g.items.length);
+const unitItems = u => unitLists(u).flatMap(g => arr(g.items));
+const regionSlug = r => 't-' + String(r).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const unitTitle = u => `Week ${u.w.week} · ${u.part ? `${u.name} (${u.w.name})` : u.w.name}`;
+/* The same structure (or the same practical task, word for word) in another week of its region is learned once:
+   a tick on one copy goes on every copy, and a copy ticked any other way (Atticus, from a recording) counts in all. */
+const taskKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+let copyAt = 0, copyIdx = null;
+function anaCopies() {
+  if (copyIdx && Date.now() - copyAt < 2000) return copyIdx;
+  const of = new Map(), group = new Map();
+  const put = (key, wid, id) => { of.set(wid + '|' + id, key); if (!group.has(key)) group.set(key, []); group.get(key).push([wid, id]); };
+  // Only across weeks: a name twice in one week is two things (the left and right lung's superior lobe).
+  for (const w of Object.values(DB.anatomy)) {
+    const n = new Map(), once = k => { const c = (n.get(k) || 0) + 1; n.set(k, c); return c > 1 ? `${k} #${c}` : k; };
+    for (const u of unitsOf([w])) if (u.region) {
+      for (const g of unitLists(u)) for (const i of arr(g.items)) put(once(`${u.region}|s|${window.MeshPlan.copyKey(i.t, anaHead(g))}`), w.id, i.id);
+      for (const g of unitTasks(u)) for (const i of g.items) if (!i.k) put(once(`${u.region}|t|${taskKey(i.t)}`), w.id, i.id);
+    }
+  }
+  copyAt = Date.now(); return copyIdx = { of, group };
+}
+const copiesOf = (wid, id) => { const C = anaCopies(), k = C.of.get(wid + '|' + id); return k ? C.group.get(k) : [[wid, id]]; };
+const ticked = (wid, k, id) => copiesOf(wid, id).some(([w, i]) => ((DB.anatick[w] || {})[k] || {})[i]);
+const knownItem = (w, i) => ticked(w.id, 'see', i.id) && ticked(w.id, 'fn', i.id);
+// A week's ticks as its plan rows count them: every copy's.
+function effTicks(w) { const t = { see: {}, fn: {} }; for (const i of anaItems(w)) for (const k of ['see', 'fn']) if (ticked(w.id, k, i.id)) t[k][i.id] = 1; return t; }
+// The other weeks a structure or task is also in.
+const alsoWeeks = (wid, id) => [...new Set(copiesOf(wid, id).filter(([w]) => w !== wid).map(([w]) => (DB.anatomy[w] || {}).week).filter(Boolean))].sort((a, b) => a - b);
+// Structures and tasks of some units, each copy once when `once` (a region): [w, item] pairs.
+function unitStructs(us, once) { const out = new Map(); for (const u of us) for (const i of unitItems(u)) { const k = once ? anaCopies().of.get(u.w.id + '|' + i.id) || u.w.id + '|' + i.id : u.w.id + '|' + i.id; if (!out.has(k)) out.set(k, [u.w, i]); } return [...out.values()]; }
+function unitTaskList(us, once) { const out = new Map(); for (const u of us) for (const g of unitTasks(u)) for (const i of g.items) if (!i.k) { const k = once ? anaCopies().of.get(u.w.id + '|' + i.id) || u.w.id + '|' + i.id : u.w.id + '|' + i.id; if (!out.has(k)) out.set(k, [u.w, i]); } return [...out.values()]; }
+let anaOnly = false, anaBy = 'week';
 function anatomyView(arg, kind = 'anatomy') {
   const weeks = anaWeeks(kind), name = kind === 'histology' ? 'Histology lists' : 'Anatomy lists';
   if (!weeks.length) return `<div class="hub-empty"><h2>${name}</h2><p>${loaded.has(kind) ? 'Your lists appear here once Atticus has read them.' : 'Loading…'}</p></div>`;
-  const all = weeks.reduce((t, w) => t + anaItems(w).length, 0), done = weeks.reduce((t, w) => t + anaDone(w), 0);
+  const units = anaUnits(kind), regions = [...new Set(units.map(u => u.region).filter(Boolean))];
   // "#/anatomy/<week>/<item>" (from Atticus): that structure or practical task, highlighted and scrolled to.
-  const [wid, focus] = String(arg || '').split('/'), w = weeks.find(x => x.id === wid);
-  const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
-  if (!w) return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${done} of ${all} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.${kind === 'histology' ? '' : ' Practical tasks are optional and never count.'}</p></div></header>
-    <ul class="lo-list">${weeks.map(x => { const n = anaItems(x).length, d = anaDone(x), ts = arr(x.tasks).flatMap(g => arr(g.items)).filter(i => !i.k), td = ts.filter(i => anaTicks(x, 'task')[i.id]).length;
-      return `<li class="lo lo-row ${n && d === n ? 'ms-row-solid' : ''}"><a href="#/${kind}/${esc(x.id)}"><span class="lo-head"><span class="lo-text">Week ${esc(x.week)} · ${esc(x.name)}</span><span class="muted-note">${n ? `${d}/${n} structures` : 'no checklist'}${ts.length ? ` · ${td}/${ts.length} tasks` : ''}</span></span></a></li>`; }).join('')}</ul>`;
-  const see = anaTicks(w, 'see'), fn = anaTicks(w, 'fn'), task = anaTicks(w, 'task');
-  const by = { see: ((DB.anatick[w.id] || {}).seeBy) || {}, fn: ((DB.anatick[w.id] || {}).fnBy) || {} };
-  const box = (k, id, on, label) => { const from = on && by[k] && by[k][id]; return `<label class="ana-tick"${from ? ` title="${esc((k === 'see' ? 'Ticked from spotter practice on ' : 'Ticked by Atticus from your recording: ') + from)}"` : ''}><input type="checkbox" data-ana="${k}" data-week="${esc(w.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}${from ? ' <span class="muted-note">(auto)</span>' : ''}</label>`; };
-  const li = (g, i) => { const c = anaCard(arr(g.heads).slice(-1)[0], i.t), ok = see[i.id] && fn[i.id];
-    return anaOnly && ok && i.id !== focus ? '' : `<li class="ana-row${ok ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}</span>${box('see', i.id, see[i.id], 'Identify')}${box('fn', i.id, fn[i.id], arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}<button class="btn ana-both" data-ana-both data-week="${esc(w.id)}" data-item="${esc(i.id)}" aria-pressed="${!!ok}">Both</button></li>`; };
+  // "#/anatomy/w21-eye": one part of a split week; "#/anatomy/t-<topic>": a region across its weeks.
+  const [wid, focus] = String(arg || '').split('/');
+  const region = regions.find(r => regionSlug(r) === wid) || '', unit = units.find(u => u.part && u.id === wid);
+  const w = unit ? unit.w : weeks.find(x => x.id === wid);
+  const crumb = `<p class="label">${planCrumb(`<a href="#/exam">Exam view</a>${w || region ? ` › <a href="#/${kind}">${name}</a>` : ''}`)}</p>`;
+  const counts = (us, once) => { const s = unitStructs(us, once), t = unitTaskList(us, once); return { n: s.length, d: s.filter(([x, i]) => knownItem(x, i)).length, ts: t.length, td: t.filter(([x, i]) => ticked(x.id, 'task', i.id)).length }; };
+  const row = (href, title, c, note = '') => `<li class="lo lo-row ${c.n && c.d === c.n ? 'ms-row-solid' : ''}"><a href="${esc(href)}"><span class="lo-head"><span class="lo-text">${esc(title)}${note ? ` <span class="muted-note">${esc(note)}</span>` : ''}</span><span class="muted-note">${c.n ? `${c.d}/${c.n} structures` : 'no checklist'}${c.ts ? ` · ${c.td}/${c.ts} tasks` : ''}</span></span></a></li>`;
+  if (!w && !region) {
+    const all = counts(units, false), byTopic = anaBy === 'topic' && regions.length;
+    const seg = regions.length ? `<div class="seg hub-tabs" role="group" aria-label="Show">${[['week', 'By week'], ['topic', 'By topic']].map(([k, l]) => `<button data-ana-by="${k}" aria-pressed="${anaBy === k}">${l}</button>`).join('')}</div>` : '';
+    const rows = byTopic
+      ? regions.map(r => { const us = units.filter(u => u.region === r); return row(`#/${kind}/${regionSlug(r)}`, r, counts(us, true), `week${us.length > 1 ? 's' : ''} ${[...new Set(us.map(u => u.w.week))].join(', ')}`); }).join('') + units.filter(u => !u.region).map(u => row(`#/${kind}/${u.id}`, unitTitle(u), counts([u], false))).join('')
+      : units.map(u => row(`#/${kind}/${u.id}`, unitTitle(u), counts([u], false))).join('');
+    return `<header class="hub-head"><div>${crumb}<h2>${name}</h2><p class="sub">${all.d} of ${all.n} structures done. Done means you can identify it and say its function${kind === 'histology' ? ' (for a disease slide: what it shows)' : ''}.${kind === 'histology' ? '' : ' Practical tasks are optional and never count.'}${byTopic ? ' By topic, a structure in several weeks is listed once and ticked in all of them.' : ''}</p></div>${seg}</header>
+    <ul class="lo-list">${rows}</ul>`;
+  }
+  const shown = region ? units.filter(u => u.region === region) : unit ? [unit] : units.filter(u => u.w === w), once = !!region;
+  const seen = new Set(), keyOf = (x, id) => once ? anaCopies().of.get(x.id + '|' + id) || x.id + '|' + id : x.id + '|' + id;
+  const first = (x, id) => { const k = keyOf(x, id); if (seen.has(k)) return false; seen.add(k); return true; };
+  const box = (k, x, id, on, label) => { const by = ((DB.anatick[x.id] || {})[k + 'By']) || {}, from = on && by[id]; return `<label class="ana-tick"${from ? ` title="${esc((k === 'see' ? 'Ticked from spotter practice on ' : 'Ticked by Atticus from your recording: ') + from)}"` : ''}><input type="checkbox" data-ana="${k}" data-week="${esc(x.id)}" data-item="${esc(id)}"${on ? ' checked' : ''}> ${label}${from ? ' <span class="muted-note">(auto)</span>' : ''}</label>`; };
+  const also = (x, id) => { const ws = kind === 'anatomy' ? alsoWeeks(x.id, id) : []; return ws.length ? ` <span class="muted-note">also week ${ws.join(', ')}: ticked together</span>` : ''; };
+  const li = (u, g, i) => { if (!first(u.w, i.id)) return ''; const x = u.w, c = anaCard(anaHead(g), i.t), s = ticked(x.id, 'see', i.id), f = ticked(x.id, 'fn', i.id), ok = s && f;
+    return anaOnly && ok && i.id !== focus ? '' : `<li class="ana-row${ok ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${c ? `<a href="#/card/${esc(c)}">${esc(i.t)}</a>` : esc(i.t)}${c ? '' : ' <span class="muted-note">no card</span>'}${also(x, i.id)}</span>${box('see', x, i.id, s, 'Identify')}${box('fn', x, i.id, f, arr(g.heads)[0] === 'Disease slides' ? 'What it shows' : 'Function')}<button class="btn ana-both" data-ana-both data-week="${esc(x.id)}" data-item="${esc(i.id)}" aria-pressed="${!!ok}">Both</button></li>`; };
   // A practical line: a note (what a preset shows) or a step (a direction) has no box; a task or question does, with its steps under it.
-  const taskLi = i => i.k === 'note' ? `<li class="ana-row ana-note">${esc(i.t)}</li>`
+  const taskLi = (x, i) => i.k === 'note' ? `<li class="ana-row ana-note">${esc(i.t)}</li>`
     : i.k === 'step' ? `<li class="ana-row ana-step">${esc(i.t)}</li>`
-    : anaOnly && task[i.id] && i.id !== focus ? '' : `<li class="ana-row${task[i.id] ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${esc(i.t)}${arr(i.steps).length ? `<ol class="ana-steps">${arr(i.steps).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}</span>${box('task', i.id, task[i.id], 'Done')}</li>`;
-  // A station: one tick at its heading does every task under it (or clears them all when all are done).
-  const taskGrp = g => {
-    const ids = arr(g.items).filter(i => !i.k).map(i => i.id), all = ids.length && ids.every(id => task[id]), rows = arr(g.items).map(taskLi).join('');
+    : (on => anaOnly && on && i.id !== focus ? '' : `<li class="ana-row${on ? ' on' : ''}${i.id === focus ? ' ana-focus' : ''}"><span class="ana-name">${esc(i.t)}${arr(i.steps).length ? `<ol class="ana-steps">${arr(i.steps).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}${also(x, i.id)}</span>${box('task', x, i.id, on, 'Done')}</li>`)(ticked(x.id, 'task', i.id));
+  // A station: one tick at its heading does every task under it (or clears them all when all are done). By topic, a
+  // task done word for word in an earlier week isn't repeated.
+  const taskGrp = (u, g) => {
+    const items = arr(g.items).filter(i => i.k || first(u.w, i.id));
+    const ids = items.filter(i => !i.k).map(i => i.id); if (!ids.length) return '';
+    const all = ids.every(id => ticked(u.w.id, 'task', id)), rows = items.map(i => taskLi(u.w, i)).join('');
     if (!rows) return '';
-    return `<h4 class="ana-station"><span>${esc(arr(g.heads).slice(-1)[0] || 'Tasks')}</span>${ids.length ? `<label class="ana-tick"><input type="checkbox" data-ana-all data-week="${esc(w.id)}" data-items="${esc(ids.join(' '))}"${all ? ' checked' : ''}> All done</label>` : ''}</h4><ul class="ana-list">${rows}</ul>`;
+    return `<h4 class="ana-station"><span>${esc(anaHead(g) || 'Tasks')}</span><label class="ana-tick"><input type="checkbox" data-ana-all data-week="${esc(u.w.id)}" data-items="${esc(ids.join(' '))}"${all ? ' checked' : ''}> All done</label></h4><ul class="ana-list">${rows}</ul>`;
   };
   const grp = (g, rows) => rows ? `${arr(g.heads).map((h, n) => n < arr(g.heads).length - 1 ? `<h3>${esc(h)}</h3>` : `<h4>${esc(h)}</h4>`).join('')}<ul class="ana-list">${rows}</ul>` : '';
-  const none = arr(w.lists).flatMap(g => arr(g.items).filter(i => !anaCard(arr(g.heads).slice(-1)[0], i.t))).length;
-  return `<header class="hub-head"><div>${crumb}<h2>Week ${esc(w.week)} · ${esc(w.name)}</h2><p class="sub">${anaItems(w).length ? `${anaDone(w)} of ${anaItems(w).length} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.'}</p></div></header>
-    ${anaItems(w).length ? `<div class="hub-filters"><label><input type="checkbox" data-ana-only${anaOnly ? ' checked' : ''}> Only what’s left</label></div>` : ''}
-    ${arr(w.lists).map(g => grp(g, arr(g.items).map(i => li(g, i)).join(''))).join('')}
-    ${arr(w.tasks).length ? `<details class="lo-members"${anaItems(w).length && !arr(w.tasks).some(g => arr(g.items).some(i => i.id === focus)) ? '' : ' open'}><summary>Practical tasks <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${arr(w.tasks).map(taskGrp).join('')}</details>` : ''}`;
+  const section = u => {
+    const lists = unitLists(u).map(g => grp(g, arr(g.items).map(i => li(u, g, i)).join(''))).join(''), tasks = unitTasks(u).map(g => taskGrp(u, g)).join('');
+    if (!lists && !tasks) return '';
+    const open = !unitItems(u).length || unitTasks(u).some(g => arr(g.items).some(i => i.id === focus));
+    return `${shown.length > 1 ? `<h3 class="ana-unit">${esc(region ? unitTitle(u) : u.name)}</h3>` : ''}${lists}
+      ${tasks ? `<details class="lo-members"${open ? ' open' : ''}><summary>Practical tasks${shown.length > 1 ? ` (${esc(region ? `week ${u.w.week}` : u.name)})` : ''} <span class="muted-note">optional: VH Dissector, Anatomage and other lab work don't count toward a week being done</span></summary>${tasks}</details>` : ''}`;
+  };
+  const c = counts(shown, once), none = unitStructs(shown, once).filter(([x, i]) => { const g = arr(x.lists).find(g => arr(g.items).includes(i)); return !anaCard(anaHead(g || {}), i.t); }).length;
+  const title = region || (unit ? unitTitle(unit) : `Week ${w.week} · ${w.name}`);
+  const sub = c.n ? `${c.d} of ${c.n} structures done · ${none} with no card of that name` : 'This week has no checklist, only practical tasks.';
+  const where = region ? `Weeks ${[...new Set(shown.map(u => u.w.week))].join(', ')}, in one list: a structure in several weeks is listed once and ticked in all of them. ` : '';
+  const html = shown.map(section).join('');
+  return `<header class="hub-head"><div>${crumb}<h2>${esc(title)}</h2><p class="sub">${where}${sub}</p></div></header>
+    ${c.n ? `<div class="hub-filters"><label><input type="checkbox" data-ana-only${anaOnly ? ' checked' : ''}> Only what’s left</label></div>` : ''}
+    ${html}`;
+}
+// A tick on one copy goes on every copy, week by week.
+function saveCopies(wid, kinds, items, on) {
+  const by = new Map();
+  for (const id of [].concat(items)) for (const [x, i] of copiesOf(wid, id)) { if (!by.has(x)) by.set(x, []); if (!by.get(x).includes(i)) by.get(x).push(i); }
+  return Promise.all([...by].map(([x, ids]) => saveAna(x, kinds, ids, on)));
 }
 async function saveAna(week, kinds, items, on) {
   const before = DB.anatick[week], { id, ...rest } = before || {}, data = { ...rest };
@@ -1030,8 +1111,8 @@ async function saveMap(oid, fn) {
 function onChange(e) {
   const t = e.target;
   if (t.id === 'case-pick') location.hash = '#/case/' + t.value;
-  if (t.dataset.ana) return saveAna(t.dataset.week, t.dataset.ana, t.dataset.item, t.checked);
-  if ('anaAll' in t.dataset) return saveAna(t.dataset.week, 'task', t.dataset.items.split(' ').filter(Boolean), t.checked);
+  if (t.dataset.ana) return saveCopies(t.dataset.week, t.dataset.ana, t.dataset.item, t.checked);
+  if ('anaAll' in t.dataset) return saveCopies(t.dataset.week, 'task', t.dataset.items.split(' ').filter(Boolean), t.checked);
   if ('anaOnly' in t.dataset) { anaOnly = t.checked; lastHTML = ''; schedule(); }
   if (t.dataset.examOpt) { examOpts[t.dataset.examOpt] = t.checked; lastHTML = ''; schedule(); }
 }
@@ -1040,7 +1121,8 @@ function onClick(e) {
   const d = b.dataset;
   if (d.td) return API.onTodayAction(e);
   // Both: tick Identify and Function together, or clear both when both are ticked.
-  if ('anaBoth' in d) return saveAna(d.week, ['see', 'fn'], d.item, !(anaTicks({ id: d.week }, 'see')[d.item] && anaTicks({ id: d.week }, 'fn')[d.item]));
+  if ('anaBoth' in d) return saveCopies(d.week, ['see', 'fn'], d.item, !(ticked(d.week, 'see', d.item) && ticked(d.week, 'fn', d.item)));
+  if (d.anaBy) { anaBy = d.anaBy; lastHTML = ''; return schedule(); }
   if (d.planTick) return togglePlanTick(d.planTick);
   if (d.rate) { const [id, k] = d.rate.split('|'); return rateItem(id, k); }
   if (d.rgrade) { const k = d.rgrade.lastIndexOf('|'); return gradeReview(d.rgrade.slice(0, k), d.rgrade.slice(k + 1)); }

@@ -55,3 +55,32 @@ test('a day is unrealistic past its time plus 15 minutes, and today past what is
   assert.equal(P.room(200, 300, 120), 120);
   assert.equal(P.room(200, null, null), null);
 });
+
+test('a split week: its plan ids, its parts done apart, links to a part', () => {
+  assert.deepEqual(P.labId('anat-21-eye+2'), { kind: 'anat', week: 21, part: 'eye' });
+  assert.deepEqual(P.labId('recap-11'), { kind: 'recap', week: 11, part: '' });
+  assert.equal(P.labId('anatlo-21-eye-structure-1'), null);
+  const doc = { lists: [{ part: 'eye', items: [{ id: 'e' }] }, { part: 'perineum', items: [{ id: 'p' }] }] }, t = { see: { e: 1 }, fn: { e: 1 } };
+  assert.equal(P.listDone(doc, t, 'eye'), true);       // the eye without the perineum
+  assert.equal(P.listDone(doc, t, 'perineum'), false);
+  assert.equal(P.listDone(doc, t), false);              // the whole week still needs both
+  assert.equal(P.link({ id: 'anat-21-eye', link: '#/anatomy/w21-eye' }), '#/anatomy/w21-eye');
+});
+test('the same structure in two weeks has one key, as Atticus makes it', () => {
+  assert.equal(P.copyKey('Deep perineal pouches (x2)'), 'deep perineal pouch');
+  assert.equal(P.copyKey('Deep perineal pouch'), 'deep perineal pouch');
+  assert.equal(P.copyKey('Superficial', 'Pouches'), 'pouch | superficial');
+  assert.notEqual(P.copyKey('Head', 'Radius'), P.copyKey('Head', 'Ulna'));
+  assert.equal(P.copyKey('Ischioanal fossae'), 'ischioanal fossae');
+});
+test('by topic and in learning order, a region is one section of anatomy rows in week order', () => {
+  const ds = [{ date: '2026-12-04', items: [{ id: 'anat-21-perineum', title: 'Perineum review', minutes: 30 }, { id: 'anat-21-eye', title: 'Eye', minutes: 30 }, { id: 'anat-16', title: 'Perineum', minutes: 30 }, { id: 'hist-16', title: 'Histology', minutes: 10 }] }];
+  const region = id => ({ 'anat-21-perineum': 'Pelvis, perineum and reproductive', 'anat-16': 'Pelvis, perineum and reproductive', 'anat-21-eye': 'Orbit and eye' })[id] || '';
+  for (const mode of ['topic', 'order']) {
+    const s = P.views(mode, [], ds, region);
+    assert.deepEqual(s.map(x => x.name), ['Anatomy: Pelvis, perineum and reproductive', 'Anatomy: Orbit and eye', 'Histology']);
+    assert.deepEqual(s[0].rows.map(r => r.id), ['anat-16', 'anat-21-perineum']);
+  }
+  assert.deepEqual(P.views('week', [], ds, region).map(x => x.name), ['Week 16', 'Week 21']);
+  assert.deepEqual(P.views('topic', [], ds).map(x => x.name), ['Anatomy lists', 'Histology']);   // no regions: as before
+});

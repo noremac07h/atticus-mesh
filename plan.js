@@ -21,8 +21,10 @@
   const place = (topic, subtheme) => at.get(String(subtheme || '').toLowerCase()) || { chain: topic || 'Not sorted yet', n: 1e6 };
   const weekOf = id => { const m = /^(?:lo|hist|mini|anat|recap)-(\d+)/.exec(id || ''); return m ? +m[1] : 0; };
   const kindOf = id => /^hist/.test(id) ? 'Histology' : /^mini/.test(id) ? 'Mini cases' : /^(anat|recap)/.test(id) ? 'Anatomy lists' : 'Mixed review';
-  /* Sections [{ name, rows }]. units: [{ key, text, week, topic, subtheme, ids, known }]; days: the saved plan. */
-  function views(view, units, days) {
+  /* Sections [{ name, rows }]. units: [{ key, text, week, topic, subtheme, ids, known }]; days: the saved plan.
+     regionOf(id): the anatomy topic of a lab row ("anat-21-perineum": "Pelvis, perineum and reproductive"), so by topic
+     and in learning order a region's weeks are one section (the pelvis weeks in one go); '' for other work. */
+  function views(view, units, days, regionOf = () => '') {
     const when = new Map(), other = new Map();
     for (const d of days) for (const i of d.items || []) {
       if ((i.los || []).length) { for (const id of i.los) if (!when.has(id)) when.set(id, d.date); continue; }
@@ -44,7 +46,13 @@
         else { const p = place(u.topic, u.subtheme); u.n = p.n; add(p.chain, p.n, u); }
       }
       for (const s of out.values()) s.rows.sort((a, b) => view === 'topic' ? (a.subtheme || '').localeCompare(b.subtheme || '') || a.week - b.week : a.n - b.n || a.week - b.week);
-      for (const x of extra) add(kindOf(x.id), 2e6 + ['Anatomy lists', 'Histology', 'Mini cases', 'Mixed review'].indexOf(kindOf(x.id)), x);
+      const regions = [];
+      for (const x of extra) {
+        const r = /^(anat|recap)-/.test(x.id) ? regionOf(x.id) : '';
+        if (r && !regions.includes(r)) regions.push(r);
+        if (r) add('Anatomy: ' + r, 2e6 + regions.indexOf(r) / 100, x); else add(kindOf(x.id), 2e6 + 1 + ['Anatomy lists', 'Histology', 'Mini cases', 'Mixed review'].indexOf(kindOf(x.id)), x);
+      }
+      for (const s of out.values()) if (s.name.startsWith('Anatomy: ')) s.rows.sort((a, b) => weekOf(a.id) - weekOf(b.id) || (a.id < b.id ? -1 : 1));
     }
     return [...out.values()].sort((a, b) => a.n - b.n);
   }
@@ -58,11 +66,24 @@
     return { ...open, id: base(id), los: [...new Set(parts.flatMap(p => p.los || []))], minutes: parts.reduce((n, p) => n + (Number(p.minutes) || 0), 0), done: parts.every(p => p.done) };
   }
   /* Where a plan row opens: a group of LOs opens a page of only those LOs; other work its own list. */
-  const link = i => (i.los || []).length ? '#/plan/' + encodeURIComponent(base(i.id)) : /^#\/[a-z/0-9]+$/.test(i.link || '') ? i.link : '';
+  const link = i => (i.los || []).length ? '#/plan/' + encodeURIComponent(base(i.id)) : /^#\/[a-z/0-9-]+$/.test(i.link || '') ? i.link : '';
+  /* A plan id's lab list: "anat-21-eye" is { kind: 'anat', week: 21, part: 'eye' }; a whole week has part ''. */
+  function labId(id) {
+    const m = /^(anat|recap|hist|mini)-(\d+)(?:-([a-z]+))?$/.exec(base(id)); return m ? { kind: m[1], week: +m[2], part: m[3] || '' } : null;
+  }
+  /* What makes two structures the same across weeks (Atticus's StudyPlanner.copyKey): the name in lower case, words
+     only, a plural's ending off, brackets out; a name that is only a part ("Head", "Superficial") keeps its heading. */
+  const GENERIC = new Set(['head', 'body', 'neck', 'shaft', 'base', 'apex', 'superficial', 'deep', 'anterior', 'posterior', 'medial', 'lateral',
+    'superior', 'inferior', 'roof', 'floor', 'wall', 'border', 'content', 'branch', 'nerve', 'artery', 'vein', 'muscle', 'intrinsic', 'extrinsic']);
+  function copyKey(t, head = '') {
+    const norm = x => { let k = String(x || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); if (/(ch|sh|x|ss)es$/.test(k)) k = k.slice(0, -2); else if (/s$/.test(k) && !/ss$/.test(k)) k = k.slice(0, -1); return k; };
+    const k = norm(t);
+    return k.length < 4 || GENERIC.has(k) ? norm(head) + ' | ' + k : k;
+  }
   /* Finished, from the page's own data (no Atticus, no Claude): an anatomy or histology list once every structure has
      both Identify and Function ticked; mini cases once every question is right. */
-  function listDone(doc, ticks) {
-    const ids = ((doc && doc.lists) || []).flatMap(g => (g.items || []).map(i => i.id)).filter(Boolean);
+  function listDone(doc, ticks, part = '') {
+    const ids = ((doc && doc.lists) || []).filter(g => !part || g.part === part).flatMap(g => (g.items || []).map(i => i.id)).filter(Boolean);
     const see = (ticks && ticks.see) || {}, fn = (ticks && ticks.fn) || {};
     return ids.length > 0 && ids.every(id => see[id] && fn[id]);
   }
@@ -86,6 +107,6 @@
     const r = Math.min(budget == null ? Infinity : budget, todayLeft == null ? Infinity : Math.max(0, todayLeft));
     return r !== Infinity && left > r + 15 ? r : null;
   }
-  root.MeshPlan = { views, place, CHAINS, base, find, link, listDone, miniDone, moved, room };
+  root.MeshPlan = { views, place, CHAINS, base, find, link, listDone, miniDone, moved, room, labId, copyKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MeshPlan;
 })(typeof window !== 'undefined' ? window : globalThis);
