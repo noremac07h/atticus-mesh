@@ -2086,7 +2086,8 @@ async function tidyConcepts(ids, { sid = null, run = null } = {}) {
 }
 function renderTidy() {
   const el = $('#blk-tidy'); if (!el) return;
-  const n = mode === 'mine' && sample && !cleanRun ? needsTidy().length : 0;
+  // No button: Atticus tidies notes by itself as they arrive (background study jobs; undo from Transcript history).
+  const n = 0;
   el.hidden = !n && !tidyRun; if (el.hidden) return;
   el.innerHTML = tidyRun
     ? `<p class="label">Tidying your notes</p><p class="muted-note">Merging repeats and grouping each section: ${tidyRun.done} of ${tidyRun.total} concepts done.</p><div class="actions" style="margin-top:8px"><button class="btn" data-t="stop">Stop</button></div>`
