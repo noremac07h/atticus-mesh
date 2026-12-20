@@ -2734,11 +2734,15 @@ function stepQuiz() {
       <div class="m-foot"><span class="note">Say it out loud or in your head before you look.</span><button class="btn-accept" data-q="next">${q.ticks.size ? `Next: ${q.ticks.size} missed` : 'Got it all'}</button></div>`
     : `<p class="muted-note">Answer out loud or in your head, then reveal.</p><div class="m-foot"><span class="note"></span><button class="btn" data-q="skip">Skip</button><button class="btn-accept" data-q="reveal">Show answer</button></div>`}`;
 }
+// Reviews are graded in Atticus now (decided 2026-12-20): a quiz here is practice and saves nothing,
+// so the page and Atticus never grade the same part twice. Atticus logs its own reviews.
+const REVIEWS_IN_ATTICUS = true;
 async function quizDone() {
   const q = quiz, now = new Date().toISOString(), ops = [], rows = [];
   for (const id of q.ids) {
     const mine = q.items.filter(it => it.id === id); if (!mine.length || !N[id]) continue;
     const lines = q.missed[id] || [], parts = new Set(lines.map(l => l.key)).size, done = mine.filter(it => !it.skipped).length; if (!done) continue;
+    if (REVIEWS_IN_ATTICUS) { rows.push({ id, done, parts, due: null }); continue; }
     const gr = MeshLoQuiz.graded(mine, lines, MeshFSRS.gradeFromMisses);
     if (!gr.length) { rows.push({ id, done, parts, due: null }); continue; }
     const quizDoc = scheduleCard(id, gr, now,
@@ -2748,14 +2752,14 @@ async function quizDone() {
     rows.push({ id, done, parts, due });
   }
   if (ops.length) writeMany(ops).catch(() => toast('Your quiz results couldn’t be saved.'));
-  if (!q.practice && rows.length) logActivity({ kind: 'quiz', names: rows.map(r => N[r.id].label), minutes: Math.max(1, Math.round(q.items.length * 0.75)),
+  if (!q.practice && !REVIEWS_IN_ATTICUS && rows.length) logActivity({ kind: 'quiz', names: rows.map(r => N[r.id].label), minutes: Math.max(1, Math.round(q.items.length * 0.75)),
     missed: Object.entries(q.missed).flatMap(([id, ls]) => ls.map(l => ({ topic: N[id] ? N[id].label : '', point: String(l.text).slice(0, 300) }))).slice(0, 30) });
-  if (!q.practice && window.__palace && window.__palace.meshWeak) for (const id of Object.keys(q.missed)) { const ls = q.missed[id].map(l => l.text), sc = palScenesFor(id).map(x => x.id); if (ls.length && sc.length) window.__palace.meshWeak(sc, ls).catch(() => {}); }
+  if (!q.practice && !REVIEWS_IN_ATTICUS && window.__palace && window.__palace.meshWeak) for (const id of Object.keys(q.missed)) { const ls = q.missed[id].map(l => l.text), sc = palScenesFor(id).map(x => x.id); if (ls.length && sc.length) window.__palace.meshWeak(sc, ls).catch(() => {}); }
   const missedAll = Object.entries(q.missed).flatMap(([id, ls]) => ls.map(l => ({ id, ...l })));
   box.innerHTML = `<h2 id="m-title">🧠 Quiz done</h2>
-    <ul class="qz-res">${rows.map(r => `<li><b>${esc(N[r.id].label)}</b><span>${r.parts ? `${r.done - r.parts} of ${r.done} parts solid` : `All ${r.done} parts solid`} · ${r.due ? `next review ${esc(whenDays(r.due))}` : 'only some lines asked: review date unchanged'}</span></li>`).join('')}</ul>
+    <ul class="qz-res">${rows.map(r => `<li><b>${esc(N[r.id].label)}</b><span>${r.parts ? `${r.done - r.parts} of ${r.done} parts solid` : `All ${r.done} parts solid`} · ${r.due ? `next review ${esc(whenDays(r.due))}` : REVIEWS_IN_ATTICUS ? 'practice: not saved' : 'only some lines asked: review date unchanged'}</span></li>`).join('')}</ul>
     ${missedAll.length ? `<p class="label">What you missed</p><ul class="qz-ans missed">${missedAll.slice(0, 20).map(m => `<li>${linkify(m.text, m.id, 'none')} <span class="muted-note">(${esc(N[m.id].label)})</span></li>`).join('')}</ul>` : '<p class="sub">Nothing missed. Nice.</p>'}
-    <div class="m-foot"><span class="note">Missed parts come back tomorrow; parts you know are spaced further out each time.</span>${missedAll.length ? '<button class="btn" data-q="again">Quiz the missed parts again</button>' : ''}<button class="btn-accept" data-q="close">Done</button></div>`;
+    <div class="m-foot"><span class="note">${REVIEWS_IN_ATTICUS ? 'Practice only: reviews count when you do them with Atticus (“Atticus, review”).' : 'Missed parts come back tomorrow; parts you know are spaced further out each time.'}</span>${missedAll.length ? '<button class="btn" data-q="again">Quiz the missed parts again</button>' : ''}<button class="btn-accept" data-q="close">Done</button></div>`;
   q.finished = missedAll;
 }
 box.addEventListener('change', e => {

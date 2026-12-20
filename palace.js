@@ -1393,8 +1393,9 @@ function abstract(s) {
 }
 
 function recallView() { return afterPanel() + recallView0(); }
+const practiceNote = () => REVIEWS_IN_ATTICUS ? `<p class="topicnote">Practice only: walks count when you do them with Atticus (“Atticus, review”). Nothing here changes when they're due.</p>` : "";
 function recallView0() {
-  const due = dueNow();
+  const due = dueNow().filter(u => !practised.has(u.id));
   if (!due.length) {
     const next = units().filter(s => s.due).sort((a, b) => new Date(a.due) - new Date(b.due))[0];
     return calNote() + `<div class="pagehead"><h1>Recall</h1><p>${state.scenes.length ? `Nothing is due right now.${next ? ` Next up: <i>${esc(next.name)}</i>, ${when(next.due).toLowerCase()}.` : ""}` : "Submit a scene and its first recall will appear here."}</p></div><div class="row"><button class="btn go" data-act="new-scene">Submit a scene</button><button class="a" data-nav="home">Back to home</button></div>`;
@@ -1407,7 +1408,7 @@ function recallView0() {
   const place = esc(p ? p.place : "the building"), room = roomOf(one.locus);
   const chk = u.kind === "check", retry = u.kind === "retry" || chk;
   const chkWhat = s => { const c = s.check || {}; return c.what && c.what !== "Edited by hand" && !/^Added: /.test(c.what) ? ` <span class="soft">(you changed: “${esc(c.what)}”)</span>` : c.what && /^Added: /.test(c.what) ? ` <span class="soft">(new detail added)</span>` : ""; };
-  const verdict = `<div class="verdict"><h2>How did it go?</h2><p class="soft" style="font-size:14px;margin:0 0 8px">Anything you tick can be fixed right after you save: you'll be offered better images for it.</p>${rv.saidFor === rv.id && rv.saidMsg ? `<p class="topicnote">${esc(rv.saidMsg)}</p>` : ""}<p>Tick anything you missed as you read: a line of a decode key, or a whole scene. ${chk ? "Get it, and the next check is in 3 days; after that it's just part of the topic again. Tick it, and it comes back in fifteen minutes, then again the next morning." : retry ? "Anything ticked comes back again in fifteen minutes." : n > 1 ? "Only the scenes with a tick come back, on their own, in fifteen minutes. The rest of the topic moves on to its next recall." : "A tick brings the scene back in fifteen minutes at the same step."}</p>
+  const verdict = `<div class="verdict"><h2>How did it go?</h2>${practiceNote()}<p class="soft" style="font-size:14px;margin:0 0 8px">Anything you tick can be fixed right after: you'll be offered better images for it.</p>${rv.saidFor === rv.id && rv.saidMsg ? `<p class="topicnote">${esc(rv.saidMsg)}</p>` : ""}<p>Tick anything you missed as you read: a line of a decode key, or a whole scene. ${REVIEWS_IN_ATTICUS ? "Ticks show what to fix; they don't change the schedule." : chk ? "Get it, and the next check is in 3 days; after that it's just part of the topic again. Tick it, and it comes back in fifteen minutes, then again the next morning." : retry ? "Anything ticked comes back again in fifteen minutes." : n > 1 ? "Only the scenes with a tick come back, on their own, in fifteen minutes. The rest of the topic moves on to its next recall." : "A tick brings the scene back in fifteen minutes at the same step."}</p>
        <div class="row"><button class="btn go" data-act="grade" id="gradeBtn">${gradeLabel()}</button>${n > 1 && !retry ? `<button class="a" data-act="blank">I drew a blank on all of it</button>` : ""}</div></div>`;
   const big = u.parentScene && state.scenes.find(x => x.id === u.parentScene);
   const sticky = chk && u.scenes.filter(s => (s.check.misses || 0) >= 2);
@@ -1808,8 +1809,13 @@ async function saveDay(next) {
 // ---------- Recall actions ----------
 function stopTimer() { clearInterval(rv.timer); rv.timer = null; rv.left = 15; }
 // The grade button reads "I recalled it all" until something is ticked, then counts the misses.
+// Walks are graded in Atticus now (decided 2026-12-20): a recall here is practice and saves nothing,
+// so the page and Atticus never move the same topic twice. Fixing images after a miss still works.
+const REVIEWS_IN_ATTICUS = true;
+const practised = new Set();   // practised this visit: not offered again until the page reloads
 function gradeLabel() {
   const n = rv.ticks.size;
+  if (REVIEWS_IN_ATTICUS) return n ? `Done: ${n} missed` : "Done: recalled it all";
   return n ? `Save: ${n} missed` : "I recalled it all";
 }
 // Grades the recall on screen from the ticks. In a topic, scenes with a tick get a retry in 15 minutes
@@ -1827,6 +1833,12 @@ async function gradeRecall(blank = false) {
   if (blank) for (const s of u.scenes) { missedSet.add(s.id); blanks.add(s.id); }
   const missed = [...missedSet], now = new Date(), in15 = new Date(+now + 15 * 60e3).toISOString();
   rv.after = missed.length ? { name: u.name, at: Date.now(), lines: lines.map(l => ({ ...l })), blanks: [...blanks], sids: missed, sugg: null, busy: false, msg: "" } : null;
+  if (REVIEWS_IN_ATTICUS) {
+    practised.add(u.id);
+    rv.id = null; rv.revealed = false; rv.ticks = new Set(); rv.last = null; rv.saidText = ""; rv.saidMsg = ""; rv.saidNotes = null; rv.saidFor = null; stopTimer(); SCROLLER.scrollTo(0, 0);
+    render();
+    return;
+  }
   if (u.kind === "check") {
     const holder = docFor(u), log = { at: now.toISOString(), ok: !missed.length, check: true, ...(missed.length ? { missed } : {}), ...(lines.length ? { lines } : {}), ...(blanks.size ? { blank: [...blanks] } : {}) };
     rv.id = null; rv.revealed = false; rv.ticks = new Set(); rv.last = null; stopTimer(); window.scrollTo(0, 0);
